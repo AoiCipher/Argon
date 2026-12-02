@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform to test manually
+        required: true
+        default: all
+        type: choice
+        options: [all, linux, windows, macos]
+
+permissions:
+  contents: read
+
+env:
+  ORT_CUDA_VERSION: "13"
+  MACOSX_DEPLOYMENT_TARGET: "13.4"
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  select-platforms:
+    runs-on: ubuntu-latest
+    outputs:
+      os: ${{ steps.platforms.outputs.os }}
+    steps:
+      - id: platforms
+        shell: bash
+        run: |
+          case "${{ github.event_name }}:${{ inputs.platform }}" in
+            workflow_dispatch:linux) echo 'os=["ubuntu-24.04"]' >> "$GITHUB_OUTPUT" ;;
+            workflow_dispatch:windows) echo 'os=["windows-latest"]' >> "$GITHUB_OUTPUT" ;;
+            workflow_dispatch:macos) echo 'os=["macos-latest"]' >> "$GITHUB_OUTPUT" ;;
+            *) echo 'os=["ubuntu-24.04","windows-latest","macos-latest"]' >> "$GITHUB_OUTPUT" ;;
+          esac
+
+  lint-test:
+    needs: select-platforms
+    name: fmt + clippy + test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.select-platforms.outputs.os) }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Verify Ayagami is not vendored or patched
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e lib/ayagami
+          ! grep -nE '^\[patch(\.|\])' Cargo.toml
+          ! grep -nE 'ayagami.*path[[:space:]]*=' Cargo.toml
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: rust-${{ runner.os }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}
+
+      - name: Install Linux build dependencies (X11/Wayland dev headers for winit)
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libxcursor-dev libxinerama-dev libxi-dev libxrandr-dev \
+            libxkbcommon-dev libwayland-dev
+
+      - run: cargo fmt --check
+      # Ayagami is an external read-only dependency: its code is not ours to
+      # fix, so clippy must not fail the build on its warnings (--no-deps).
+      - run: cargo clippy --workspace --all-targets --no-deps -- -D warnings
+      - run: cargo test
+
+  release-build:
+    needs: select-platforms
+    name: release build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.select-platforms.outputs.os) }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: rust-${{ runner.os }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}
+
+      - name: Install Linux build dependencies
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libxcursor-dev libxinerama-dev libxi-dev libxrandr-dev \
+            libxkbcommon-dev libwayland-dev
+
+      - run: cargo build --release --locked

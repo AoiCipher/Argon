@@ -1,0 +1,77 @@
+# Cross-platform baseline smoke (CPU / RAM / threads on all three OSes).
+# workflow_dispatch only: NOT part of normal CI.
+name: perf-smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      model_url:
+        description: "URL of a zip with a Live2D model (unzipped beside the release exe as assets/). The app cannot run without a model, so the job is SKIPPED when this is empty. The model is downloaded at run time only - never committed."
+        required: false
+        default: ""
+      seconds:
+        description: "Sampling seconds for the idle scenario"
+        required: false
+        default: "60"
+
+permissions:
+  contents: read
+
+env:
+  MACOSX_DEPLOYMENT_TARGET: "13.4"
+
+jobs:
+  idle:
+    name: idle measure (${{ matrix.os }})
+    # No model → the app exits early and there is nothing to measure: skip
+    # cleanly instead of failing by design. The GitHub UI shows "Skipped".
+    if: inputs.model_url != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: rust-${{ runner.os }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}
+
+      - name: Install Linux runtime deps (X11 for winit + a display via xvfb)
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-6 libxcursor1 libxkbcommon0 libxrandr2 libxi6 \
+            libwayland-client0 xvfb mesa-vulkan-drivers libvulkan1
+
+      - name: Download model at run time (never committed)
+        shell: bash
+        run: |
+          curl -fsSL "${{ inputs.model_url }}" -o model.zip
+
+      - run: cargo build --release --locked --target-dir perf-out
+
+      - name: Stage installed layout (assets beside the exe)
+        shell: bash
+        run: unzip -o model.zip -d perf-out/release/assets
+
+      # The app needs a window; on Linux xvfb provides one. GPU probes on these
+      # runners are software-only and NOT verified against real GPUs - they need
+      # someone with that hardware.
+      - name: Measure idle
+        shell: bash
+        run: |
+          exe="perf-out/release/Argon"
+          if [ "$RUNNER_OS" = Linux ]; then
+            cargo xtask measure --scenario idle --seconds "${{ inputs.seconds }}" --exe "$exe" --json perf-linux.json
+          else
+            cargo xtask measure --scenario idle --seconds "${{ inputs.seconds }}" --exe "$exe" --json perf-macos.json
+          fi
+
+      # actions/upload-artifact v4.x (pinned, same policy as release.yml)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: perf-${{ matrix.os }}
+          path: perf-*.json

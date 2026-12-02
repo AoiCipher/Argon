@@ -1,0 +1,36 @@
+# cargo-about 0.9 config. Every expression in the tree (all platforms) was
+# checked 2026-11-15: all satisfiable from this list; nothing copyleft-only.
+accepted = [
+    "Apache-2.0",
+    "MIT",
+    "BSD-3-Clause",
+    "BSD-2-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "CC0-1.0",
+    "MIT-0",
+    "Unlicense",
+    "0BSD",
+    "CDLA-Permissive-2.0",
+    "IJG",
+]
+workarounds = ["ring", "rustls"]
+
+[ayagami.clarify]
+license = "MIT OR Apache-2.0"
+[[ayagami.clarify.git]]
+path = "LICENSE-MIT"
+checksum = "a83550be0ab57e7770c74337ffaca06fd6a76dad6d3a5ae5ae05f1818e692580"
+[[ayagami.clarify.git]]
+path = "LICENSE-APACHE"
+checksum = "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+
+[ayagami-render.clarify]
+license = "MIT OR Apache-2.0"
+[[ayagami-render.clarify.git]]
+path = "LICENSE-MIT"
+checksum = "a83550be0ab57e7770c74337ffaca06fd6a76dad6d3a5ae5ae05f1818e692580"
+[[ayagami-render.clarify.git]]
+path = "LICENSE-APACHE"
+checksum = "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
