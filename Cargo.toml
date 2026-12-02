@@ -15,7 +15,7 @@ repository = "https://github.com/AoiCipher/Argon"
 [dependencies]
 ayagami = { git = "https://github.com/AyagamiDev/ayagami", rev = "0d1d7aa3efe57b1b363b72e672e353c52a9c15d6" }
 ayagami-render = { git = "https://github.com/AyagamiDev/ayagami", rev = "0d1d7aa3efe57b1b363b72e672e353c52a9c15d6" }
-glam = "0.33"
+glam = "0.34"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 rfd = "0.18"
 oxideav = "0.0.6"
