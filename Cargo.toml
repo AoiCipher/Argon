@@ -1,0 +1,63 @@
+# xtask is a member so `cargo xtask` works, but default-members keeps plain
+# `cargo build --release` (the release workflow) from building it: its deps must
+# never affect the app binary or the release archives.
+[workspace]
+members = ["xtask"]
+default-members = ["."]
+
+[package]
+name = "Argon"
+version = "0.1.0-rc.1"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/AoiCipher/Argon"
+
+[dependencies]
+ayagami = { git = "https://github.com/AyagamiDev/ayagami", rev = "0d1d7aa3efe57b1b363b72e672e353c52a9c15d6" }
+ayagami-render = { git = "https://github.com/AyagamiDev/ayagami", rev = "0d1d7aa3efe57b1b363b72e672e353c52a9c15d6" }
+glam = "0.33"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+rfd = "0.18"
+oxideav = "0.0.6"
+oxideav-meta = { version = "0.0.4", default-features = false, features = ["h264", "mp4"] }
+oxideav-mp4 = "0.0.11"
+oxideav-h264 = "0.1.12"
+pollster = "1.0.1"
+egui = { version = "=0.35.0" }
+# Pinned to 0.35.x because it targets wgpu 29 (main's wgpu); 0.36.x needs wgpu 30.
+egui-winit = { version = "=0.35.0", default-features = false }
+egui-wgpu = { version = "=0.35.0", features = ["winit"] }
+serde_json = "1"
+serde = { version = "1.0.229", features = ["derive"] }
+toml = "1.2.1"
+wgpu = "29.0.0"
+winit = "0.30.13"
+# Per-OS execution providers (download-binaries is default: DLLs fetched at build time).
+ort = "2.0.0-rc.15"
+nokhwa = { version = "0.10", features = ["input-native"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+ort = { version = "2.0.0-rc.15", features = ["cuda", "directml"] }
+# Real adapter enumeration (names, PCI ids, VRAM, software-adapter flag) for EP
+# + render GPU selection. Already in the lockfile tree via wgpu.
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dxgi"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_UI_Input_KeyboardAndMouse"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# CUDA only: no ort prebuilt Linux binary bundles CUDA + MIGraphX together
+# (one static ONNX Runtime can carry only one EP set), and CUDA covers more users.
+ort = { version = "2.0.0-rc.15", features = ["cuda"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+ort = { version = "2.0.0-rc.15", features = ["coreml"] }
+
+# Startup CPU/RAM is dominated by dependency code (PNG decode, moc3 math, wgpu);
+# keep it optimized even for `cargo run` debug builds.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+

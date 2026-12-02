@@ -1,0 +1,10 @@
+# cc0-face.jpg
+
+Source: https://commons.wikimedia.org/wiki/File:Face_portrait_(Unsplash).jpg
+Original: https://unsplash.com/photos/PgSu429ID5o by William Stitt
+License: CC0 1.0 Universal Public Domain Dedication
+https://creativecommons.org/publicdomain/zero/1.0/
+
+This copy is the Wikimedia Commons 960px thumbnail padded with white to
+960x960 so the face fits inside the landmarker ROI. No model weights or user data are
+stored here.

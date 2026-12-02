@@ -1,0 +1,441 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  # Dry run: builds + packages + smoke-tests and uploads the archives as
+  # workflow artifacts. Never publishes a release.
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform to package manually
+        required: true
+        default: all
+        type: choice
+        options: [all, linux, windows, macos]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Set to true only when a release should remain a draft.
+  DRAFT_RELEASE: "false"
+  # Pin ort-sys to the CUDA 13 prebuilt flavor regardless of the runner's nvcc.
+  ORT_CUDA_VERSION: "13"
+  MACOSX_DEPLOYMENT_TARGET: "13.4"
+  # MediaPipe ONNX models (converted by yakhyo, Apache-2.0). SHA256-pinned.
+  MODEL_DETECT_URL: https://github.com/yakhyo/mediapipe-face-mesh-onnx/releases/download/weights/face_detection_short_range.onnx
+  MODEL_DETECT_SHA: 2f2689b040becf555706d2cb978d2f0e3296ea82413734fba9a856c66c5f2b17
+  MODEL_MESH_URL: https://github.com/yakhyo/mediapipe-face-mesh-onnx/releases/download/weights/face_landmarker_Nx3x256x256.onnx
+  MODEL_MESH_SHA: 111795f8703cdeb6d0c68a9f3cc966a0f23f8786bb00f4577a11f461fc4276ac
+
+jobs:
+  version-check:
+    name: Check release version
+    runs-on: ubuntu-latest
+    outputs:
+      should_release: ${{ steps.check.outputs.should_release }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: Verify Ayagami is not vendored or patched
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e lib/ayagami
+          ! grep -nE '^\[patch(\.|\])' Cargo.toml
+          ! grep -nE 'ayagami.*path[[:space:]]*=' Cargo.toml
+      - id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          should_release=true
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_NAME" = main ]; then
+            if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null 2>&1; then
+              echo "v$version already exists; skipping automatic release"
+              should_release=false
+            fi
+          fi
+          echo "should_release=$should_release" >> "$GITHUB_OUTPUT"
+
+  select-platforms:
+    runs-on: ubuntu-latest
+    needs: version-check
+    if: needs.version-check.outputs.should_release == 'true' || github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
+    outputs:
+      include: ${{ steps.platforms.outputs.include }}
+    steps:
+      - id: platforms
+        shell: bash
+        run: |
+          case "${{ github.event_name }}:${{ inputs.platform }}" in
+            workflow_dispatch:linux) echo 'include=[{"name":"linux-x86_64","os":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu"}]' >> "$GITHUB_OUTPUT" ;;
+            workflow_dispatch:windows) echo 'include=[{"name":"windows-x86_64","os":"windows-latest","target":"x86_64-pc-windows-msvc"}]' >> "$GITHUB_OUTPUT" ;;
+            workflow_dispatch:macos) echo 'include=[{"name":"macos-aarch64","os":"macos-latest","target":"aarch64-apple-darwin"}]' >> "$GITHUB_OUTPUT" ;;
+            *) echo 'include=[{"name":"windows-x86_64","os":"windows-latest","target":"x86_64-pc-windows-msvc"},{"name":"linux-x86_64","os":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu"},{"name":"macos-aarch64","os":"macos-latest","target":"aarch64-apple-darwin"}]' >> "$GITHUB_OUTPUT" ;;
+          esac
+
+  licenses:
+    name: Third-party license report
+    needs: version-check
+    if: needs.version-check.outputs.should_release == 'true' || github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-22.04
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Tag version matches Cargo.toml
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -euo pipefail
+          cargo_version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          tag_version=${GITHUB_REF_NAME#v}
+          if [ "$cargo_version" != "$tag_version" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} but Cargo.toml says v$cargo_version"
+            exit 1
+          fi
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: rust-${{ runner.os }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}
+      - name: Fetch the MediaPipe model license
+        run: |
+          curl -fsSL -o models-license.txt \
+            https://raw.githubusercontent.com/yakhyo/mediapipe-face-mesh-onnx/main/LICENSE
+          grep -q 'Apache License' models-license.txt
+      - name: Generate THIRD_PARTY_LICENSES.html (cargo-about)
+        run: |
+          cargo install cargo-about --locked --features cli --quiet
+          cargo about generate -o THIRD_PARTY_LICENSES.html about.hbs
+      # actions/upload-artifact v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: licenses
+          path: |
+            THIRD_PARTY_LICENSES.html
+            models-license.txt
+
+  build:
+    name: ${{ matrix.name }}
+    needs: [licenses, select-platforms]
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.select-platforms.outputs.include) }}
+        # Dropped targets and why:
+        # - macos-x86_64: ort-sys 2.0.0-rc.15 ships NO x86_64-apple-darwin
+        #   prebuilt (dist.tsv has aarch64 only) -> build fails, no workaround.
+        # - linux-aarch64: cross-linking nokhwa's v4l2-sys (bindgen+sysroot)
+        #   and the libc++ target toolchain is fragile; no known users.
+        # - windows-aarch64: prebuilt exists (directml) but Cargo.toml requests
+        #   cuda+directml on Windows unconditionally and features cannot be
+        #   arch-cfg'd in the manifest.
+    runs-on: ${{ matrix.os }}
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: rust-${{ runner.os }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}
+
+      - name: Install Linux build dependencies
+        if: matrix.name == 'linux-x86_64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-dev libxcursor-dev libxinerama-dev libxi-dev libxrandr-dev \
+            libxkbcommon-dev libwayland-dev libvulkan1 mesa-vulkan-drivers
+
+      - name: License report from the licenses job
+        # actions/download-artifact v8.0.2
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: licenses
+          path: licenses
+
+      - name: Download + verify the face-tracking ONNX models
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p pkg-assets/model/mediapipe
+          curl -fsSL -o pkg-assets/model/mediapipe/face_detection_short_range.onnx "$MODEL_DETECT_URL"
+          curl -fsSL -o pkg-assets/model/mediapipe/face_landmarker_Nx3x256x256.onnx "$MODEL_MESH_URL"
+          cp licenses/models-license.txt pkg-assets/model/mediapipe/LICENSE
+          echo "$MODEL_DETECT_SHA *pkg-assets/model/mediapipe/face_detection_short_range.onnx" | sha256sum -c -
+          echo "$MODEL_MESH_SHA *pkg-assets/model/mediapipe/face_landmarker_Nx3x256x256.onnx" | sha256sum -c -
+
+      - name: Build (release, locked)
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Keep checkout and toolchain paths out of the binary. Build scripts
+          # bake absolute paths into panic text and debug info otherwise.
+          workspace="$GITHUB_WORKSPACE"
+          home="$HOME"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            workspace=$(cygpath -w "$workspace")
+            home=$(cygpath -w "$home")
+          fi
+          remap="--remap-path-prefix=$home=. --remap-path-prefix=$workspace=."
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            # $ORIGIN: the archive's own directory, so bundled libc++ etc. are
+            # found wherever the user extracts the tarball.
+            export RUSTFLAGS="-C link-args=-Wl,-rpath,\$ORIGIN $remap"
+          else
+            export RUSTFLAGS="$remap"
+          fi
+          cargo build --release --locked --target "${{ matrix.target }}"
+
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          REL=target/${{ matrix.target }}/release
+
+          if [ "$RUNNER_OS" = Windows ]; then
+            ARCHIVE_ROOT=argon-$VERSION-windows-x86_64
+            echo "ARCHIVE_ROOT=$ARCHIVE_ROOT" >> "$GITHUB_ENV"
+            mkdir -p "$ARCHIVE_ROOT/assets" cuda-addon out
+            cp "$REL/Argon.exe" "$ARCHIVE_ROOT/"
+            cp README.md LICENSE-MIT LICENSE-APACHE "$ARCHIVE_ROOT/"
+            cp licenses/THIRD_PARTY_LICENSES.html "$ARCHIVE_ROOT/"
+            cp -r pkg-assets/model "$ARCHIVE_ROOT/assets/"
+            # Default zip: DirectML + the shared EP glue. TensorRT DLLs are
+            # downloaded but never registered: excluded. CUDA (~94 MB) is a
+            # separate optional add-on - never inside the default archive.
+            cp "$REL/DirectML.dll" "$REL/onnxruntime_providers_shared.dll" "$ARCHIVE_ROOT/"
+            cp "$REL/onnxruntime_providers_cuda.dll" cuda-addon/
+            7z a -tzip "out/$ARCHIVE_ROOT.zip" "$ARCHIVE_ROOT" > /dev/null
+            (cd cuda-addon && 7z a -tzip "../out/argon-$VERSION-cuda-windows-x86_64.zip" .) > /dev/null
+          elif [ "$RUNNER_OS" = Linux ]; then
+            ARCHIVE_ROOT=argon-$VERSION-linux-x86_64
+            echo "ARCHIVE_ROOT=$ARCHIVE_ROOT" >> "$GITHUB_ENV"
+            mkdir -p "$ARCHIVE_ROOT/assets" cuda-addon out
+            cp "$REL/Argon" "$ARCHIVE_ROOT/"
+            cp README.md LICENSE-MIT LICENSE-APACHE "$ARCHIVE_ROOT/"
+            cp licenses/THIRD_PARTY_LICENSES.html "$ARCHIVE_ROOT/"
+            cp -r pkg-assets/model "$ARCHIVE_ROOT/assets/"
+            # Bundle every non-glibc shared library the binary resolves to,
+            # under the soname it was requested by; rpath $ORIGIN (set above)
+            # finds them wherever the user extracts the tarball.
+            ldd "$REL/Argon" | awk '$3 ~ /^\// {print $3}' | while read -r lib; do
+              name=$(basename "$lib")
+              case "$name" in
+                ld-linux*|libc.so.*|libm.so.*|libdl.so.*|libpthread.so.*|librt.so.*|libgcc_s.so.*|libstdc++.so.*) ;;
+                *) cp -L "$lib" "$ARCHIVE_ROOT/$name" ;;
+              esac
+            done
+            # The CUDA EP dlopens providers_shared alongside the plugin.
+            # Glob: Linux names carry a lib* prefix, Windows ones don't.
+            if compgen -G "$REL/*onnxruntime_providers_cuda.so" >/dev/null; then
+              cp "$REL"/*onnxruntime_providers_cuda.so cuda-addon/
+              cp "$REL"/*onnxruntime_providers_shared.so cuda-addon/ 2>/dev/null || true
+              tar -czf "out/argon-$VERSION-cuda-linux-x86_64.tar.gz" -C cuda-addon .
+            fi
+            tar -czf "out/$ARCHIVE_ROOT.tar.gz" "$ARCHIVE_ROOT"
+          else
+            ARCHIVE_ROOT=argon-$VERSION-macos-aarch64
+            echo "ARCHIVE_ROOT=$ARCHIVE_ROOT" >> "$GITHUB_ENV"
+            APP="$ARCHIVE_ROOT/Argon.app"
+            mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/assets" out
+            cp "$REL/Argon" "$APP/Contents/MacOS/Argon"
+            cp -r pkg-assets/model "$APP/Contents/Resources/assets/"
+            cp README.md LICENSE-MIT LICENSE-APACHE "$APP/Contents/Resources/"
+            cp licenses/THIRD_PARTY_LICENSES.html "$APP/Contents/Resources/"
+            sed "s/VERSION_PLACEHOLDER/$VERSION/" packaging/Info.plist > "$APP/Contents/Info.plist"
+            # Unsigned unless a signing identity is configured.
+            if [ -n "${MACOS_CODESIGN_IDENTITY:-}" ]; then
+              codesign --force --deep -s "$MACOS_CODESIGN_IDENTITY" "$APP"
+            fi
+            ditto -c -k --keepParent "$ARCHIVE_ROOT" "out/$ARCHIVE_ROOT.zip"
+          fi
+
+      - name: Guard against proprietary Live2D content in archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          # -slt prints machine-readable Path lines; normalize backslashes.
+          case "$RUNNER_OS" in
+            Windows) LIST=$(7z l -slt "out/$ARCHIVE_ROOT.zip" | sed -n 's/^Path = //p' | sed 's|\\|/|g') ;;
+            macOS)   LIST=$(unzip -Z1 "out/$ARCHIVE_ROOT.zip") ;;
+            Linux)   LIST=$(tar -tzf "out/$ARCHIVE_ROOT.tar.gz") ;;
+          esac
+          echo "$LIST" | head -60
+          if echo "$LIST" | grep -Eiq '\.moc3|Live2DCubism|\.model3\.json|assets/character/'; then
+            echo "::error::proprietary Live2D content detected in the archive"
+            exit 1
+          fi
+          # The landmarker ONNX files ARE expected; guard must not eat them.
+          echo "$LIST" | grep -q 'assets/model/mediapipe/face_detection_short_range.onnx'
+          echo "$LIST" | grep -q 'assets/model/mediapipe/face_landmarker_Nx3x256x256.onnx'
+
+      - name: Smoke test (headless from a clean directory)
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf smoke && mkdir smoke
+          case "$RUNNER_OS" in
+            Windows) BIN="smoke/$ARCHIVE_ROOT/Argon.exe" ;;
+            Linux)   BIN="smoke/$ARCHIVE_ROOT/Argon" ;;
+            macOS)   BIN="smoke/$ARCHIVE_ROOT/Argon.app/Contents/MacOS/Argon" ;;
+          esac
+          case "$RUNNER_OS" in
+            Windows)
+              set +e
+              7z x -y -o"smoke" "out/$ARCHIVE_ROOT.zip"
+              extract_status=$?
+              set -e
+              if [ "$extract_status" -ne 0 ]; then
+                echo "Windows extraction exit code: 0x$(printf '%08X' "$extract_status")"
+                echo '--- extracted files (name, bytes) ---'
+                find smoke -type f -printf '%p %s bytes\n' 2>/dev/null || find smoke -type f -exec ls -l {} \;
+                if [ -f "$BIN" ]; then
+                  echo '--- DLL dependencies ---'
+                  if command -v dumpbin >/dev/null 2>&1; then
+                    dumpbin /dependents "$(cygpath -w "$BIN")" || true
+                  elif command -v objdump >/dev/null 2>&1; then
+                    objdump -p "$BIN" | sed -n '/DLL Name:/p' || true
+                  else
+                    echo 'No dumpbin or objdump available'
+                  fi
+                else
+                  echo "Executable not present: $BIN"
+                fi
+                exit "$extract_status"
+              fi
+              ;;
+            Linux)   tar -xzf "out/$ARCHIVE_ROOT.tar.gz" -C smoke ;;
+            macOS)   ditto -x -k "out/$ARCHIVE_ROOT.zip" smoke ;;
+          esac
+          case "$RUNNER_OS" in
+            Windows)
+              WIN_BIN=$(cygpath -w "$BIN")
+              run_windows_smoke() {
+                local flag="$1" out err launcher_status status_hex
+                out="smoke-$flag.stdout.txt"
+                err="smoke-$flag.stderr.txt"
+                set +e
+                status_hex=$(powershell.exe -NoProfile -NonInteractive -Command "try { \$p = Start-Process -FilePath '$WIN_BIN' -ArgumentList '$flag' -Wait -PassThru -RedirectStandardOutput '$out' -RedirectStandardError '$err'; Write-Output ('{0:X8}' -f ([uint32]\$p.ExitCode)) } catch { Write-Output 'FFFFFFFF'; Write-Error \$_; exit 1 }" | tail -1)
+                launcher_status=$?
+                set -e
+                if [ "$launcher_status" -ne 0 ] || ! [[ "$status_hex" =~ ^[0-9A-Fa-f]{8}$ ]]; then
+                  status_hex=$(printf '%08X' "$launcher_status")
+                fi
+                printf 'Windows smoke %s exit code: 0x%s\n' "$flag" "$status_hex"
+                echo '--- stdout ---'; cat "$out" || true
+                echo '--- stderr ---'; cat "$err" || true
+                if [ "$status_hex" != "00000000" ]; then
+                  echo '--- extracted files (name, bytes) ---'
+                  find smoke -type f -printf '%p %s bytes\n' 2>/dev/null || find smoke -type f -exec ls -l {} \;
+                  echo '--- DLL dependencies ---'
+                  if command -v dumpbin >/dev/null 2>&1; then
+                    dumpbin /dependents "$WIN_BIN" || true
+                  elif command -v objdump >/dev/null 2>&1; then
+                    objdump -p "$WIN_BIN" | sed -n '/DLL Name:/p' || true
+                  else
+                    echo 'No dumpbin or objdump available'
+                  fi
+                  echo '--- dependency classification ---'
+                  powershell.exe -NoProfile -NonInteractive -Command "\$exe = [IO.Path]::GetFullPath('$BIN'); \$dir = Split-Path \$exe; \$tool = Get-Command dumpbin, objdump -ErrorAction SilentlyContinue | Select-Object -First 1; if (-not \$tool) { Write-Output 'No dumpbin or objdump available for classification' } else { \$imports = if (\$tool.Name -eq 'dumpbin.exe') { & \$tool.Source /dependents \$exe | Select-String '^[ ]+[A-Za-z0-9_.-]+\.dll$' | ForEach-Object { \$_.Matches.Value.Trim() } } else { & \$tool.Source -p \$exe | Select-String 'DLL Name:' | ForEach-Object { (\$_.Line -split ':',2)[1].Trim() } }; foreach (\$name in \$imports) { \$local = Join-Path \$dir \$name; \$system = Join-Path (Join-Path \$env:WINDIR 'System32') \$name; if (Test-Path \$local) { \"\$name app-local\" } elseif (Test-Path \$system) { \"\$name system DLL\" } else { \"\$name MISSING\" } } }" || true
+                  return 1
+                fi
+              }
+              run_windows_smoke --version
+              run_windows_smoke --list-gpus
+              ;;
+            *)
+              "$BIN" --version
+              "$BIN" --list-gpus
+              ;;
+          esac
+
+      # actions/upload-artifact v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: dist-${{ matrix.name }}
+          path: out/*
+
+  release:
+    name: Publish release
+    needs: [version-check, licenses, build]
+    if: >-
+      always() &&
+      needs.version-check.outputs.should_release == 'true' &&
+      needs.licenses.result == 'success' && needs.build.result == 'success' &&
+      (github.event_name == 'push')
+    permissions:
+      contents: write
+    runs-on: ubuntu-22.04
+    steps:
+      # actions/checkout v7.0.1 (full history: changelog since previous tag)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      # actions/download-artifact v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: Assemble release
+        run: |
+          set -euo pipefail
+          cd dist && sha256sum * > SHA256SUMS.txt && cd ..
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          TAG="v$VERSION"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          PREVIOUS=$(git tag --list 'v*' --sort=-v:refname | grep -v "^$TAG$" | head -1 || true)
+          {
+            echo "Argon $TAG"
+            echo
+            echo "## Changes"
+            if [ -n "$PREVIOUS" ]; then
+              echo "Since $PREVIOUS:"; git log --no-merges --pretty='- %s' "$PREVIOUS"..HEAD | head -100
+            else
+              echo "Initial tagged release."; git log --no-merges --pretty='- %s' | head -50
+            fi
+            echo
+            echo "## Platforms"
+            echo "- **Windows 10/11 x86_64** - extract the zip, run \`Argon.exe\`."
+            echo "- **Linux x86_64** (glibc >= 2.39 and GLIBCXX >= 3.4.31, built on Ubuntu 24.04, plus a CPU with AVX2/x86-64-v3: Intel Haswell+ / AMD Ryzen+) - \`tar xzf\` and run \`Argon\`; the shared libraries it needs are inside the archive."
+            echo "- **macOS (Apple Silicon only)** - unzip, then right-click the app → Open (it is unsigned). Intel Macs are not supported: no prebuilt ONNX Runtime exists for x86_64-apple-darwin."
+            echo "- macOS binaries require macOS 13.4 or newer and use the CoreML provider; the build links Apple's clang runtime for CoreML availability checks."
+            echo
+            echo "## GPU / inference providers"
+            echo "Face tracking picks CUDA, DirectML, CoreML or CPU at runtime and verifies the provider really ran the models; no action needed."
+            echo "- **CUDA is optional and separate**: extract the \`cuda\` add-on zip/tar next to the executable. It requires a working **NVIDIA CUDA 13 runtime and cuDNN 9** installed on your machine (driver-level install); without them CUDA is skipped and DirectML/CPU is used."
+            echo "- The add-on is separate because the CUDA provider plugin alone is ~94 MB."
+            echo
+            echo "## Known limitations"
+            echo "- Binaries are **unsigned** (no code-signing / notarization): SmartScreen and Gatekeeper will warn. ONNX Runtime binaries come from the attested pyke.io CDN (see the ort crate docs for verification steps)."
+            echo "- Linux binaries require glibc >= 2.39 and GLIBCXX >= 3.4.31; macOS binaries require macOS 13.4 or newer."
+            echo "- Linux and Windows use ONNX Runtime CUDA 13 with CUDA 13 runtime and cuDNN 9 installed separately; macOS uses CoreML."
+            echo "- **No Live2D models ship** (proprietary). Set \`character.model_path\` in \`settings.toml\` to your \`.model3.json\`; see the README."
+            echo "- First run downloads nothing - camera + face models are bundled."
+          } > body.md
+      # gh is preinstalled on GitHub runners.
+      - name: Create draft release
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF_NAME" = "main" ]; then
+            git config user.name github-actions[bot]
+            git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+            git tag "$TAG" "$GITHUB_SHA"
+            git push origin "$TAG"
+          fi
+          FLAGS=(--notes-file body.md --target "$GITHUB_SHA")
+          if [ "$DRAFT_RELEASE" = "true" ]; then FLAGS+=(--draft); fi
+          case "$TAG" in *-* ) FLAGS+=(--prerelease) ;; esac
+          gh release create "$TAG" \
+            dist/* "${FLAGS[@]}"
+        env:
+          GH_TOKEN: ${{ github.token }}
