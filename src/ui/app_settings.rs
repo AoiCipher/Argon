@@ -45,19 +45,49 @@ pub fn show(
         hint(ui, "Graphics card is faster. CPU works everywhere.");
         hint(ui, "Changes apply right away.");
 
-        if app.landmarker_options.len() > 1 {
-            setting(ui, "Landmark model", |ui| {
-                if let Some(position) = dropdown(
-                    ui,
-                    "landmarker",
-                    "Select…",
-                    &app.landmarker_options,
-                    app.landmarker_selected,
-                ) {
-                    actions.push(UiAction::SetLandmarker(position));
+        setting(ui, "Model", |ui| {
+            if app.landmarker_options.is_empty() {
+                ui.label(
+                    RichText::new("No ONNX models found in assets/model")
+                        .small()
+                        .color(theme::text_weak()),
+                );
+                if ui.button("Rescan").clicked() {
+                    actions.push(UiAction::RescanModels);
                 }
-            });
-            hint(ui, "Applies the next time tracking starts.");
+            } else {
+                let enabled = app.landmarker_loading.is_none();
+                ui.add_enabled_ui(enabled, |ui| {
+                    if let Some(position) = dropdown(
+                        ui,
+                        "landmarker",
+                        "Select…",
+                        &app.landmarker_options,
+                        app.landmarker_selected,
+                    ) {
+                        actions.push(UiAction::SetLandmarker(position));
+                    }
+                });
+                if ui.button("Rescan").clicked() {
+                    actions.push(UiAction::RescanModels);
+                }
+            }
+        });
+        hint(
+            ui,
+            "assets/model/<name>.onnx or assets/model/<folder>/<name>.onnx",
+        );
+        if let Some(label) = &app.landmarker_loading {
+            hint(ui, &format!("Loading model: {label}…"));
+        }
+        if let Some(error) = &app.landmarker_error {
+            hint(ui, &format!("Could not load model: {error}"));
+        }
+        if let Some(id) = &app.landmarker_missing {
+            hint(
+                ui,
+                &format!("Saved model {id} was not found; using the default model."),
+            );
         }
         setting(ui, "Movement smoothing", |ui| {
             if let Some(position) = dropdown(

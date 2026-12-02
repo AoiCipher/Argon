@@ -275,6 +275,24 @@ impl ApplicationHandler<UserEvent> for WindowManager {
                     state.window.request_redraw();
                 }
             }
+            UserEvent::LandmarkerLoaded { id, result } => {
+                if self.landmarker_loading.as_deref() != Some(id.as_str()) {
+                    return;
+                }
+                self.landmarker_loading = None;
+                match result {
+                    Ok(()) => {
+                        self.landmarker_error = None;
+                        self.settings.settings.model = id.clone();
+                        self.settings.session.last_landmarker = Some(id);
+                        self.settings.persist();
+                    }
+                    Err(error) => {
+                        self.landmarker_error = Some(error);
+                        self.main_window().request_redraw();
+                    }
+                }
+            }
             UserEvent::OpenWindow {
                 title,
                 size,

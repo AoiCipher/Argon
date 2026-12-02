@@ -131,11 +131,7 @@ fn classify_path(env: &Environment, path: &Path) -> Result<(Kind, (u32, u32)), S
 
 /// The first detector in `dir`, ignoring `skip`. Files that do not classify are
 /// not detectors and are skipped.
-fn find_detector(
-    env: &Environment,
-    dir: &Path,
-    skip: &Path,
-) -> Option<(PathBuf, (u32, u32))> {
+fn find_detector(env: &Environment, dir: &Path, skip: &Path) -> Option<(PathBuf, (u32, u32))> {
     for path in onnx_files(dir).ok()? {
         if path == skip {
             continue;

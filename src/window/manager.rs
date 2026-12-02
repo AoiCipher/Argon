@@ -166,6 +166,7 @@ impl WindowManager {
         proxy: EventLoopProxy<UserEvent>,
         settings: SettingsStore,
         runtime: crate::ort::runtime::RuntimeChoice,
+        model_slot: crate::ort::ModelSlot,
     ) -> std::io::Result<Self> {
         let debug = settings.settings.debug;
         let asset_root = crate::assets::root(
@@ -210,7 +211,11 @@ impl WindowManager {
             frame_trace: Trace::from_env(debug, "ARGON_FRAME_TRACE"),
             asset_root,
             model_entries: Vec::new(),
-            landmarker_ids: Vec::new(),
+            landmarkers: Vec::new(),
+            model_slot,
+            landmarker_loading: None,
+            landmarker_error: None,
+            landmarker_missing: None,
             active_model: None,
             model_loading: None,
             model_load_error: None,
@@ -298,17 +303,31 @@ impl WindowManager {
                 crate::assets::scan::Entry::Rejected { .. } => None,
             })
             .collect();
-        self.landmarker_ids = self
+        self.landmarkers = self
             .asset_root
             .as_ref()
             .map(|root| crate::ort::discovery::scan(&root.join("model")))
             .unwrap_or_default()
             .into_iter()
             .filter_map(|entry| match entry {
-                crate::assets::scan::Entry::Valid { id, .. } => Some(id),
+                crate::assets::scan::Entry::Valid {
+                    id,
+                    display_name,
+                    path,
+                } => Some(LandmarkerEntry {
+                    id,
+                    label: display_name,
+                    path,
+                }),
                 crate::assets::scan::Entry::Rejected { .. } => None,
             })
             .collect();
+    }
+
+    /// A saved face model was not found at launch; the UI shows it until the
+    /// user picks another model.
+    pub fn note_saved_model_missing(&mut self, id: &str) {
+        self.landmarker_missing = Some(id.to_owned());
     }
 
     /// Remember which loaded model owns the current scene and its key defaults.

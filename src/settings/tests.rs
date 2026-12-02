@@ -42,6 +42,19 @@ impl Drop for Temp {
 }
 
 #[test]
+fn face_model_round_trips_as_a_top_level_string() {
+    let dir = Temp::new();
+    let mut settings = Settings::default();
+    settings.model = "hiyori/hiyori.onnx".into();
+    save(&settings, &dir.file());
+    let text = std::fs::read_to_string(dir.file()).unwrap();
+    assert!(text.contains("model = \"hiyori/hiyori.onnx\""), "{text}");
+    let (loaded, found, warnings) = load(&dir.file());
+    assert!(found && warnings.is_empty(), "{warnings:?}");
+    assert_eq!(loaded.model, "hiyori/hiyori.onnx");
+}
+
+#[test]
 fn shipped_default_file_is_complete_and_matches_code_defaults() {
     let dir = Temp::new();
     save_file(&Settings::default(), &dir.file()).unwrap();

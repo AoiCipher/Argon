@@ -29,4 +29,8 @@ pub enum UserEvent {
         id: String,
         path: std::path::PathBuf,
     },
+    LandmarkerLoaded {
+        id: String,
+        result: Result<(), String>,
+    },
 }

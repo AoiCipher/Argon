@@ -315,13 +315,24 @@ impl WindowManager {
             run_on_options: runtime.options.clone(),
             run_on_selected: runtime.selected,
             run_on_reason,
-            landmarker_options: self.landmarker_ids.clone(),
-            landmarker_selected: self
-                .settings
-                .session
-                .last_landmarker
-                .as_deref()
-                .and_then(|id| self.landmarker_ids.iter().position(|value| value == id)),
+            landmarker_options: self
+                .landmarkers
+                .iter()
+                .map(|entry| entry.label.clone())
+                .collect(),
+            landmarker_selected: {
+                let selected_id = if self.settings.settings.model.is_empty() {
+                    self.settings.session.last_landmarker.as_deref()
+                } else {
+                    Some(self.settings.settings.model.as_str())
+                };
+                selected_id
+                    .and_then(|id| self.landmarkers.iter().position(|entry| entry.id == id))
+                    .or_else(|| (!self.landmarkers.is_empty()).then_some(0))
+            },
+            landmarker_loading: self.landmarker_loading.clone(),
+            landmarker_error: self.landmarker_error.clone(),
+            landmarker_missing: self.landmarker_missing.clone(),
             smoothing_options: SMOOTHING
                 .iter()
                 .map(|value| smoothing_label(value).to_owned())
@@ -758,11 +769,54 @@ impl WindowManager {
                     }
                 }
                 UiAction::SetLandmarker(position) => {
-                    let Some(id) = self.landmarker_ids.get(position).cloned() else {
+                    let Some(entry) = self.landmarkers.get(position).cloned() else {
                         continue;
                     };
-                    self.settings.session.last_landmarker = Some(id);
-                    self.settings.persist();
+                    let previous = self.model_slot.lock().unwrap().clone();
+                    self.landmarker_loading = Some(entry.id.clone());
+                    self.landmarker_error = None;
+                    self.landmarker_missing = None;
+                    self.main_window().request_redraw();
+                    let slot = self.model_slot.clone();
+                    let camera = self.camera.clone();
+                    let proxy = self.proxy.clone();
+                    std::thread::spawn(move || {
+                        let result =
+                            crate::ort::discovery::verify_selected(&entry.path).map(|files| {
+                                crate::ort::discovery::LandmarkerChoice {
+                                    id: entry.id.clone(),
+                                    files,
+                                }
+                            });
+                        match result {
+                            Ok(choice) => {
+                                *slot.lock().unwrap() = Some(choice);
+                                let outcome = camera
+                                    .reload()
+                                    .recv_timeout(std::time::Duration::from_secs(30))
+                                    .unwrap_or_else(|_| Err("model load timed out".into()));
+                                if outcome.is_err() {
+                                    *slot.lock().unwrap() = previous;
+                                }
+                                let _ = proxy.send_event(UserEvent::LandmarkerLoaded {
+                                    id: entry.id.clone(),
+                                    result: outcome,
+                                });
+                            }
+                            Err(error) => {
+                                let _ = proxy.send_event(UserEvent::LandmarkerLoaded {
+                                    id: entry.id.clone(),
+                                    result: Err(error),
+                                });
+                            }
+                        }
+                    });
+                }
+                UiAction::RescanModels => {
+                    self.refresh_models();
+                    self.landmarker_error = None;
+                    self.landmarker_missing = None;
+                    self.main_window().request_redraw();
                 }
                 UiAction::SetSmoothing(position) => {
                     let Some(preset) = SMOOTHING.get(position) else {
