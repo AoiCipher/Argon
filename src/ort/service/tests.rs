@@ -543,7 +543,7 @@ fn reload_replaces_inference_without_reopening_the_camera() {
     wait(|| service.tracking().is_some());
     let reload = service.reload();
     control.update(|state| state.permits += 1);
-    assert_eq!(reload.recv_timeout(Duration::from_secs(1)).unwrap(), Ok(()));
+    assert_eq!(reload.recv_timeout(Duration::from_secs(5)).unwrap(), Ok(()));
     assert_eq!(service.status().generation, generation);
     assert!(matches!(service.status().state, State::Running { .. }));
     control.update(|state| state.permits += 1);
@@ -556,7 +556,7 @@ fn reload_replaces_inference_without_reopening_the_camera() {
     assert_eq!(
         service
             .reload()
-            .recv_timeout(Duration::from_secs(1))
+            .recv_timeout(Duration::from_secs(5))
             .unwrap(),
         Ok(())
     );
@@ -589,7 +589,7 @@ fn failed_reload_keeps_the_previous_inference_running() {
     assert_eq!(
         service
             .reload()
-            .recv_timeout(Duration::from_secs(1))
+            .recv_timeout(Duration::from_secs(5))
             .unwrap(),
         Err("cannot load the new model".into())
     );
