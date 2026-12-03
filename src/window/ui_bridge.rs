@@ -985,10 +985,10 @@ impl WindowManager {
                 UiAction::ArmReset => self.ui.reset_confirming = true,
                 UiAction::CancelReset => self.ui.reset_confirming = false,
                 UiAction::ResetSettings => {
-                    if let Some(path) = settings_path() {
-                        if let Err(error) = crate::settings::factory_reset(&path) {
-                            diag!("settings: reset failed: {error}");
-                        }
+                    if let Some(path) = settings_path()
+                        && let Err(error) = crate::settings::factory_reset(&path)
+                    {
+                        diag!("settings: reset failed: {error}");
                     }
                     self.settings.settings = Settings::default();
                     self.settings.session = SessionFile::default();

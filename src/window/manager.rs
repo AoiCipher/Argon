@@ -156,6 +156,7 @@ fn ui_from_env() -> UiState {
 }
 
 impl WindowManager {
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         ctx: GpuContext,
         camera: CameraService,

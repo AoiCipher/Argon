@@ -659,14 +659,14 @@ impl ApplicationHandler<UserEvent> for WindowManager {
             },
             WindowEvent::CursorMoved { position, .. } => {
                 if self.main_id == Some(window_id) {
-                    self.cursor_pos = (position.x as f64, position.y as f64);
+                    self.cursor_pos = (position.x, position.y);
                     if self.panning
                         && let Some((lx, ly)) = self.last_cursor
                     {
                         let window = self.main_window();
                         let size = window.inner_size();
-                        let dx = (position.x as f64 - lx) as f32;
-                        let dy = (position.y as f64 - ly) as f32;
+                        let dx = (position.x - lx) as f32;
+                        let dy = (position.y - ly) as f32;
                         let clip_dx = 2.0 * dx / size.width.max(1) as f32;
                         let clip_dy = -2.0 * dy / size.height.max(1) as f32;
                         self.view_pan = crate::view::apply_pan(
@@ -681,7 +681,7 @@ impl ApplicationHandler<UserEvent> for WindowManager {
                         {
                             scene.set_view(self.view_zoom, self.view_pan);
                         }
-                        self.last_cursor = Some((position.x as f64, position.y as f64));
+                        self.last_cursor = Some((position.x, position.y));
                     }
                 }
             }
@@ -714,50 +714,42 @@ impl ApplicationHandler<UserEvent> for WindowManager {
                     }
                 }
             }
-            WindowEvent::MouseWheel { delta, .. } => {
-                if self.main_id == Some(window_id) {
-                    let over_ui = self
-                        .egui_state
-                        .as_ref()
-                        .is_some_and(|s| s.egui_ctx().egui_wants_pointer_input());
-                    if !model_pointer_input_allowed(over_ui) {
-                        return;
+            WindowEvent::MouseWheel { delta, .. } if self.main_id == Some(window_id) => {
+                let over_ui = self
+                    .egui_state
+                    .as_ref()
+                    .is_some_and(|s| s.egui_ctx().egui_wants_pointer_input());
+                if !model_pointer_input_allowed(over_ui) {
+                    return;
+                }
+                let (dx, dy) = match delta {
+                    winit::event::MouseScrollDelta::LineDelta(x, y) => (x, y),
+                    winit::event::MouseScrollDelta::PixelDelta(pos) => (pos.x as f32, pos.y as f32),
+                };
+                let scroll = if dy != 0.0 { dy } else { dx };
+                if scroll != 0.0 {
+                    let window = self.main_window();
+                    let size = window.inner_size();
+                    let cursor = self.cursor_pos;
+                    let clip_cursor = (
+                        2.0 * cursor.0 as f32 / size.width.max(1) as f32 - 1.0,
+                        1.0 - 2.0 * cursor.1 as f32 / size.height.max(1) as f32,
+                    );
+                    let (new_zoom, new_pan) =
+                        crate::view::apply_zoom(self.view_zoom, scroll, clip_cursor, self.view_pan);
+                    self.view_zoom = new_zoom;
+                    self.view_pan = new_pan;
+                    if let Some(state) = self.windows.get_mut(&window_id)
+                        && let Content::Model {
+                            scene: Some(scene), ..
+                        } = &mut state.content
+                    {
+                        scene.set_view(self.view_zoom, self.view_pan);
                     }
-                    let (dx, dy) = match delta {
-                        winit::event::MouseScrollDelta::LineDelta(x, y) => (x, y),
-                        winit::event::MouseScrollDelta::PixelDelta(pos) => {
-                            (pos.x as f32, pos.y as f32)
-                        }
-                    };
-                    let scroll = if dy != 0.0 { dy } else { dx };
-                    if scroll != 0.0 {
-                        let window = self.main_window();
-                        let size = window.inner_size();
-                        let cursor = self.cursor_pos;
-                        let clip_cursor = (
-                            2.0 * cursor.0 as f32 / size.width.max(1) as f32 - 1.0,
-                            1.0 - 2.0 * cursor.1 as f32 / size.height.max(1) as f32,
-                        );
-                        let (new_zoom, new_pan) = crate::view::apply_zoom(
-                            self.view_zoom,
-                            scroll,
-                            clip_cursor,
-                            self.view_pan,
-                        );
-                        self.view_zoom = new_zoom;
-                        self.view_pan = new_pan;
-                        if let Some(state) = self.windows.get_mut(&window_id)
-                            && let Content::Model {
-                                scene: Some(scene), ..
-                            } = &mut state.content
-                        {
-                            scene.set_view(self.view_zoom, self.view_pan);
-                        }
-                        self.settings.settings.view.zoom = self.view_zoom;
-                        self.settings.settings.view.pan_x = self.view_pan.0;
-                        self.settings.settings.view.pan_y = self.view_pan.1;
-                        self.settings.persist();
-                    }
+                    self.settings.settings.view.zoom = self.view_zoom;
+                    self.settings.settings.view.pan_x = self.view_pan.0;
+                    self.settings.settings.view.pan_y = self.view_pan.1;
+                    self.settings.persist();
                 }
             }
             _ => {}

@@ -8,6 +8,7 @@ fn valid(id: &str) -> Entry {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn resolve_ids(
     characters: &[Entry],
     landmarkers: &[Entry],

@@ -7,24 +7,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::platform::pressed_names;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Keybind {
     pub key: String,
     pub ctrl: bool,
     pub alt: bool,
     pub shift: bool,
-}
-
-impl Default for Keybind {
-    fn default() -> Self {
-        Self {
-            key: String::new(),
-            ctrl: false,
-            alt: false,
-            shift: false,
-        }
-    }
 }
 
 impl Keybind {

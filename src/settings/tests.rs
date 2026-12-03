@@ -44,8 +44,10 @@ impl Drop for Temp {
 #[test]
 fn face_model_round_trips_as_a_top_level_string() {
     let dir = Temp::new();
-    let mut settings = Settings::default();
-    settings.model = "hiyori/hiyori.onnx".into();
+    let settings = Settings {
+        model: "hiyori/hiyori.onnx".into(),
+        ..Settings::default()
+    };
     save(&settings, &dir.file());
     let text = std::fs::read_to_string(dir.file()).unwrap();
     assert!(text.contains("model = \"hiyori/hiyori.onnx\""), "{text}");

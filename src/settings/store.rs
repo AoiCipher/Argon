@@ -46,20 +46,11 @@ impl Default for ViewSettings {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct CharacterSettings {
     pub model_path: String,
     pub assets_root: String,
-}
-
-impl Default for CharacterSettings {
-    fn default() -> Self {
-        Self {
-            model_path: String::new(),
-            assets_root: String::new(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
