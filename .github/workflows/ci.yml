@@ -111,7 +111,8 @@ jobs:
       # CI only proves the optimized build compiles. LTO and single-codegen-unit
       # are what the release workflow ships; they triple the build time and are
       # validated there, not on every pull request.
-      - run: |
+      - shell: bash
+        run: |
           cargo build --release --locked \
             --config 'profile.release.lto=false' \
             --config 'profile.release.codegen-units=16'

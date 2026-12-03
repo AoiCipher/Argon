@@ -1052,7 +1052,6 @@ fn drm_fdinfo(pid: u32) -> Option<(BTreeMap<String, u64>, BTreeMap<String, f64>)
             if let Some(rest) = line.strip_prefix("drm-engine-") {
                 if let Some((name, val)) = rest.split_once(':') {
                     if let Some(ns) = val
-                        .trim()
                         .split_whitespace()
                         .next()
                         .and_then(|v| v.parse::<u64>().ok())
@@ -1068,7 +1067,6 @@ fn drm_fdinfo(pid: u32) -> Option<(BTreeMap<String, u64>, BTreeMap<String, f64>)
             } else if let Some(rest) = line.strip_prefix("drm-memory-") {
                 if let Some((name, val)) = rest.split_once(':') {
                     if let Some(kib) = val
-                        .trim()
                         .split_whitespace()
                         .next()
                         .and_then(|v| v.parse::<f64>().ok())
