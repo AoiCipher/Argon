@@ -94,9 +94,9 @@ jobs:
     resource_class: large
     environment:
       ORT_CUDA_VERSION: "13"
-      # ort-sys ships a C++ static library; link libstdc++ explicitly so the
-      # test and release binaries resolve __cxx11 symbols on Ubuntu 24.04.
-      RUSTFLAGS: "-C link-arg=-lstdc++"
+      # rust-lld does not resolve the prebuilt ONNX Runtime archive symbols; use
+      # GNU ld and link libstdc++ explicitly for the ort-sys static library.
+      RUSTFLAGS: "-C linker-features=-lld -C link-arg=-fuse-ld=bfd -C link-arg=-lstdc++"
     steps:
       - checkout
       - restore_cache:
@@ -112,13 +112,6 @@ jobs:
               libx11-dev libxcursor-dev libxinerama-dev libxi-dev libxrandr-dev \
               libxkbcommon-dev libwayland-dev \
               clang libclang-dev
-      - run:
-          name: Show Linux toolchain (glibc, gcc, libstdc++)
-          command: |
-            cat /etc/os-release
-            ldd --version | head -1
-            gcc --version | head -1
-            ls /usr/lib/x86_64-linux-gnu/libstdc++.so* || true
       - run:
           name: Install Rust 1.95
           command: |
@@ -359,7 +352,7 @@ jobs:
             remap="--remap-path-prefix=$home=. --remap-path-prefix=$workspace=."
             # $ORIGIN: the archive's own directory, so bundled libs are found
             # wherever the user extracts the tarball.
-            export RUSTFLAGS="-C link-arg=-lstdc++ -C link-args=-Wl,-rpath,\$ORIGIN $remap"
+            export RUSTFLAGS="-C linker-features=-lld -C link-arg=-fuse-ld=bfd -C link-arg=-lstdc++ -C link-args=-Wl,-rpath,\$ORIGIN $remap"
             cargo build --release --locked --target x86_64-unknown-linux-gnu
       - run:
           name: Package
