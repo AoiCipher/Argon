@@ -84,8 +84,8 @@ jobs:
       - run: cargo fmt --check
 
   linux:
-    docker:
-      - image: cimg/rust:1.95
+    machine:
+      image: ubuntu-2404:current
     resource_class: large
     environment:
       ORT_CUDA_VERSION: "13"
@@ -103,6 +103,11 @@ jobs:
               libx11-dev libxcursor-dev libxinerama-dev libxi-dev libxrandr-dev \
               libxkbcommon-dev libwayland-dev \
               clang libclang-dev
+      - run:
+          name: Install Rust 1.95
+          command: |
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -c clippy -c rustfmt --default-toolchain 1.95
+            echo 'source "$HOME/.cargo/env"' >> "$BASH_ENV"
       - run: cargo clippy --workspace --all-targets --no-deps --locked --profile ci -- -D warnings
       - run: cargo test --locked --profile ci
       - run: |
