@@ -158,7 +158,7 @@ Everything Argon reads at startup lives in `settings.toml` beside the executable
 | `[camera] no_infer` | `false` | Capture frames but skip face inference. |
 | `[gpu] render` | automatic | `--list-gpus` index for the render adapter. |
 | `[gpu] landmarker` | `"auto"` | `auto`, `cpu`, `cuda:<i>`, `directml:<i>` or a `--list-gpus` index. |
-| `[render] max_texture_size` | `4096` | Largest render-target edge in pixels. 8192 costs more GPU and memory. |
+| `[gpu] max_texture_dim` | `8192` | Upper bound for uploaded textures. |
 | `[effects] auto_blink` | `"auto"` | `off`, `auto` or `always`. See below. |
 | `[effects] blink_duration_ms` | `160` | How long one blink takes. |
 | `[effects] blink_interval_min_ms`, `[effects] blink_interval_max_ms` | `2000`, `6000` | Wait range between blinks. |
