@@ -488,15 +488,14 @@ impl ApplicationHandler<UserEvent> for WindowManager {
                 }
                 state.window.request_redraw();
             }
-            WindowEvent::Moved(position) => {
+            WindowEvent::Moved(position)
                 if matches!(state.content, Content::Camera { .. })
                     && (self.settings.settings.camera.preview_x != Some(position.x)
-                        || self.settings.settings.camera.preview_y != Some(position.y))
-                {
-                    self.settings.settings.camera.preview_x = Some(position.x);
-                    self.settings.settings.camera.preview_y = Some(position.y);
-                    self.settings.persist();
-                }
+                        || self.settings.settings.camera.preview_y != Some(position.y)) =>
+            {
+                self.settings.settings.camera.preview_x = Some(position.x);
+                self.settings.settings.camera.preview_y = Some(position.y);
+                self.settings.persist();
             }
             WindowEvent::ScaleFactorChanged { .. } => {
                 if let Content::Model { target, .. } = &mut state.content {
@@ -657,63 +656,54 @@ impl ApplicationHandler<UserEvent> for WindowManager {
                 }
                 Content::Empty => {}
             },
-            WindowEvent::CursorMoved { position, .. } => {
-                if self.main_id == Some(window_id) {
-                    self.cursor_pos = (position.x, position.y);
-                    if self.panning
-                        && let Some((lx, ly)) = self.last_cursor
+            WindowEvent::CursorMoved { position, .. } if self.main_id == Some(window_id) => {
+                self.cursor_pos = (position.x, position.y);
+                if self.panning
+                    && let Some((lx, ly)) = self.last_cursor
+                {
+                    let window = self.main_window();
+                    let size = window.inner_size();
+                    let dx = (position.x - lx) as f32;
+                    let dy = (position.y - ly) as f32;
+                    let clip_dx = 2.0 * dx / size.width.max(1) as f32;
+                    let clip_dy = -2.0 * dy / size.height.max(1) as f32;
+                    self.view_pan =
+                        crate::view::apply_pan(self.view_pan, (clip_dx, clip_dy), self.view_zoom);
+                    if let Some(state) = self.windows.get_mut(&window_id)
+                        && let Content::Model {
+                            scene: Some(scene), ..
+                        } = &mut state.content
                     {
-                        let window = self.main_window();
-                        let size = window.inner_size();
-                        let dx = (position.x - lx) as f32;
-                        let dy = (position.y - ly) as f32;
-                        let clip_dx = 2.0 * dx / size.width.max(1) as f32;
-                        let clip_dy = -2.0 * dy / size.height.max(1) as f32;
-                        self.view_pan = crate::view::apply_pan(
-                            self.view_pan,
-                            (clip_dx, clip_dy),
-                            self.view_zoom,
-                        );
-                        if let Some(state) = self.windows.get_mut(&window_id)
-                            && let Content::Model {
-                                scene: Some(scene), ..
-                            } = &mut state.content
-                        {
-                            scene.set_view(self.view_zoom, self.view_pan);
-                        }
-                        self.last_cursor = Some((position.x, position.y));
+                        scene.set_view(self.view_zoom, self.view_pan);
                     }
+                    self.last_cursor = Some((position.x, position.y));
                 }
             }
             WindowEvent::MouseInput {
                 state: btn_state,
                 button: winit::event::MouseButton::Right,
                 ..
-            } => {
-                if self.main_id == Some(window_id) {
-                    match btn_state {
-                        winit::event::ElementState::Pressed => {
-                            let over_ui = self
-                                .egui_state
-                                .as_ref()
-                                .is_some_and(|s| s.egui_ctx().egui_wants_pointer_input());
-                            if !model_pointer_input_allowed(over_ui) {
-                                return;
-                            }
-                            self.panning = true;
-                            self.last_cursor = Some(self.cursor_pos);
-                        }
-                        winit::event::ElementState::Released => {
-                            self.panning = false;
-                            self.last_cursor = None;
-                            self.settings.settings.view.zoom = self.view_zoom;
-                            self.settings.settings.view.pan_x = self.view_pan.0;
-                            self.settings.settings.view.pan_y = self.view_pan.1;
-                            self.settings.persist();
-                        }
+            } if self.main_id == Some(window_id) => match btn_state {
+                winit::event::ElementState::Pressed => {
+                    let over_ui = self
+                        .egui_state
+                        .as_ref()
+                        .is_some_and(|s| s.egui_ctx().egui_wants_pointer_input());
+                    if !model_pointer_input_allowed(over_ui) {
+                        return;
                     }
+                    self.panning = true;
+                    self.last_cursor = Some(self.cursor_pos);
                 }
-            }
+                winit::event::ElementState::Released => {
+                    self.panning = false;
+                    self.last_cursor = None;
+                    self.settings.settings.view.zoom = self.view_zoom;
+                    self.settings.settings.view.pan_x = self.view_pan.0;
+                    self.settings.settings.view.pan_y = self.view_pan.1;
+                    self.settings.persist();
+                }
+            },
             WindowEvent::MouseWheel { delta, .. } if self.main_id == Some(window_id) => {
                 let over_ui = self
                     .egui_state
