@@ -668,17 +668,20 @@ jobs:
             set -euo pipefail
             VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
             TAG="v$VERSION"
+            REPO_PATH=$(git remote get-url origin | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')
             if [ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]; then
               echo "Tag $TAG already exists"; exit 1
             fi
             git config user.name "circleci"
             git config user.email "ci@circleci.local"
             git tag -a "$TAG" -m "Argon $TAG" "$CIRCLE_SHA1"
-            git push "https://x-access-token:${GH_TOKEN}@github.com/${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}.git" "refs/tags/$TAG"
+            git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO_PATH}.git" "refs/tags/$TAG"
       - run:
           name: Create prerelease
           command: |
             set -euo pipefail
             VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
             TAG="v$VERSION"
+            REPO_PATH=$(git remote get-url origin | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')
+            export GH_REPO="$REPO_PATH"
             gh release create "$TAG" release-out/* --notes-file body.md --verify-tag --prerelease
