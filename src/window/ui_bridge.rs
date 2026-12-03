@@ -556,17 +556,21 @@ impl WindowManager {
                 }
                 UiAction::StopCamera => self.stop_camera(),
                 UiAction::SelectDevice(position) => {
-                    let Some(index) = self
-                        .hub
-                        .devices
-                        .lock()
-                        .ok()
-                        .and_then(|devices| selected_device_index(&devices, Some(position)))
-                    else {
+                    let Some((index, name)) = self.hub.devices.lock().ok().and_then(|devices| {
+                        selected_device_index(&devices, Some(position))
+                            .map(|index| (index, devices.name_of(index)))
+                    }) else {
                         continue;
                     };
                     self.ui.selected_device = Some(position);
                     self.probe_modes(index);
+                    self.settings.set_last_camera(
+                        LastCamera {
+                            index: Some(index),
+                            name,
+                        },
+                        self.settings.settings.camera.on,
+                    );
                     // Picking a different device while running applies it live.
                     if matches!(self.camera.status().state, State::Running { .. }) {
                         self.start_camera(index);
