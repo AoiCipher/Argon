@@ -12,12 +12,7 @@ pub(crate) use store::{
 };
 
 #[cfg(test)]
-pub(crate) use store::{
-    copy_if_missing, legacy_settings_path, migrate_if_needed, migrate_once, migrate_settings,
-    migrate_settings_file, migrate_settings_if_needed, settings_dir, settings_dir_for,
-    settings_path_for, settings_path_for_env, settings_path_on, settings_path_with,
-    settings_path_with_env,
-};
+pub(crate) use store::{migrate_settings_if_needed, settings_path_with, settings_path_with_env};
 
 #[cfg(test)]
 pub(crate) use store::{

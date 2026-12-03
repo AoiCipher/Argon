@@ -1,5 +1,5 @@
 use super::file::{load_keybinds, load_session};
-use super::store::{Selection, Settings, load, load_or_create, save, save_file, select};
+use super::store::{Settings, load, load_or_create, save, save_file};
 use super::*;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -360,42 +360,6 @@ fn nested_sections_round_trip_without_warnings() {
     let (loaded, _, warnings) = load(&dir.file());
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(loaded, settings);
-}
-
-#[test]
-fn model_precedence_preserves_path_versus_folder_origin() {
-    let saved = Some(Some("hiyori_vts"));
-    assert_eq!(
-        select(Some("C:/custom/model.model3.json"), saved, None),
-        Selection::Configured("C:/custom/model.model3.json")
-    );
-    assert_eq!(select(Some(""), saved, None), Selection::Configured(""));
-    assert_eq!(
-        select(None::<&str>, saved, None),
-        Selection::Saved(Some("hiyori_vts"))
-    );
-    assert_eq!(
-        select(None::<&str>, None::<Option<&str>>, None),
-        Selection::Default(None)
-    );
-}
-
-#[test]
-fn camera_precedence_preserves_index_override_and_saved_name() {
-    let saved = LastCamera {
-        index: Some(4),
-        name: Some("USB Camera".into()),
-    };
-    for configured in ["0", "abc", ""] {
-        assert_eq!(
-            select(Some(configured), Some(saved.clone()), LastCamera::default()),
-            Selection::Configured(configured)
-        );
-    }
-    assert_eq!(
-        select(None::<&str>, Some(saved.clone()), LastCamera::default()),
-        Selection::Saved(saved)
-    );
 }
 
 fn camera(index: u32, name: &str) -> crate::ort::source::DeviceInfo {

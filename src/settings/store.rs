@@ -417,23 +417,6 @@ impl Settings {
     }
 }
 
-#[allow(dead_code)]
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Selection<C, S> {
-    Configured(C),
-    Saved(S),
-    Default(S),
-}
-
-#[allow(dead_code)]
-pub(crate) fn select<C, S>(configured: Option<C>, saved: Option<S>, default: S) -> Selection<C, S> {
-    match (configured, saved) {
-        (Some(value), _) => Selection::Configured(value),
-        (None, Some(value)) => Selection::Saved(value),
-        (None, None) => Selection::Default(default),
-    }
-}
-
 // Where settings.toml lives. Windows keeps it beside the executable (portable
 // install); macOS uses Application Support; Linux uses the XDG config dir.
 pub(crate) fn settings_path() -> Option<PathBuf> {
@@ -445,25 +428,6 @@ pub(crate) fn settings_path() -> Option<PathBuf> {
         .filter(|value| !value.is_empty())
         .map(PathBuf::from);
     settings_path_with_env(std::env::consts::OS, home, exe_dir, xdg)
-}
-
-#[cfg(test)]
-pub(crate) fn settings_path_for(os: &str) -> Option<PathBuf> {
-    settings_path_for_env(os, None)
-}
-
-#[cfg(test)]
-pub(crate) fn settings_path_for_env(os: &str, xdg_override: Option<PathBuf>) -> Option<PathBuf> {
-    let home = home_dir();
-    let exe_dir = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(Path::to_path_buf));
-    let xdg = xdg_override.or_else(|| {
-        std::env::var_os("XDG_CONFIG_HOME")
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-    });
-    settings_path_with_env(os, home, exe_dir, xdg)
 }
 
 #[cfg(test)]
@@ -500,24 +464,6 @@ pub(crate) fn settings_path_with_env(
     }
 }
 
-// Aliases for callers/tests that use other names.
-#[cfg(test)]
-pub(crate) fn settings_path_on(os: &str) -> Option<PathBuf> {
-    settings_path_for(os)
-}
-#[cfg(test)]
-pub(crate) fn settings_dir(os: &str) -> Option<PathBuf> {
-    settings_path_for(os)
-}
-#[cfg(test)]
-pub(crate) fn settings_dir_for(os: &str) -> Option<PathBuf> {
-    settings_path_for(os)
-}
-#[cfg(test)]
-pub(crate) fn config_path_for(os: &str) -> Option<PathBuf> {
-    settings_path_for(os)
-}
-
 fn home_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     {
@@ -543,34 +489,6 @@ pub(crate) fn migrate_settings_if_needed(old: &Path, new: &Path) -> std::io::Res
     std::fs::copy(old, new)?;
     crate::diag!("settings: migrated {} to {}", old.display(), new.display());
     Ok(true)
-}
-
-#[cfg(test)]
-pub(crate) fn migrate_settings(old: &Path, new: &Path) -> std::io::Result<bool> {
-    migrate_settings_if_needed(old, new)
-}
-#[cfg(test)]
-pub(crate) fn migrate_if_needed(old: &Path, new: &Path) -> std::io::Result<bool> {
-    migrate_settings_if_needed(old, new)
-}
-#[cfg(test)]
-pub(crate) fn migrate_settings_file(old: &Path, new: &Path) -> std::io::Result<bool> {
-    migrate_settings_if_needed(old, new)
-}
-#[cfg(test)]
-pub(crate) fn copy_if_missing(old: &Path, new: &Path) -> std::io::Result<bool> {
-    migrate_settings_if_needed(old, new)
-}
-#[cfg(test)]
-pub(crate) fn migrate_once(old: &Path, new: &Path) -> std::io::Result<bool> {
-    migrate_settings_if_needed(old, new)
-}
-
-#[cfg(test)]
-pub(crate) fn legacy_settings_path() -> Option<PathBuf> {
-    std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|dir| dir.join("settings.toml")))
 }
 
 pub(crate) fn load_at_startup() -> Settings {
