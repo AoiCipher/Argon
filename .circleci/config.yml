@@ -345,8 +345,9 @@ jobs:
             set -euo pipefail
             VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
             REL=target/x86_64-unknown-linux-gnu/release
-            ARCHIVE_ROOT=argon-$VERSION-linux-x86_64
-            mkdir -p "$ARCHIVE_ROOT/assets" cuda-addon out
+            ARCHIVE_ROOT=argon-$VERSION-cpu-linux-x86_64
+            CUDA_ROOT=argon-$VERSION-cuda-linux-x86_64
+            mkdir -p "$ARCHIVE_ROOT/assets" out
             cp "$REL/Argon" "$ARCHIVE_ROOT/"
             cp README.md LICENSE-MIT LICENSE-APACHE "$ARCHIVE_ROOT/"
             cp licenses/THIRD_PARTY_LICENSES.html "$ARCHIVE_ROOT/"
@@ -360,19 +361,20 @@ jobs:
                 *) cp -L "$lib" "$ARCHIVE_ROOT/$name" ;;
               esac
             done
-            # The CUDA EP dlopens providers_shared alongside the plugin.
-            if compgen -G "$REL/*onnxruntime_providers_cuda.so" >/dev/null; then
-              cp "$REL"/*onnxruntime_providers_cuda.so cuda-addon/
-              cp "$REL"/*onnxruntime_providers_shared.so cuda-addon/ 2>/dev/null || true
-              tar -czf "out/argon-$VERSION-cuda-linux-x86_64.tar.gz" -C cuda-addon .
-            fi
             tar -czf "out/$ARCHIVE_ROOT.tar.gz" "$ARCHIVE_ROOT"
+            # CUDA: full app folder plus the CUDA provider libraries
+            if compgen -G "$REL/*onnxruntime_providers_cuda.so" >/dev/null; then
+              cp -a "$ARCHIVE_ROOT" "$CUDA_ROOT"
+              cp "$REL"/*onnxruntime_providers_cuda.so "$CUDA_ROOT/"
+              cp "$REL"/*onnxruntime_providers_shared.so "$CUDA_ROOT/" 2>/dev/null || true
+              tar -czf "out/$CUDA_ROOT.tar.gz" "$CUDA_ROOT"
+            fi
       - run:
           name: Guard against proprietary Live2D content in archives
           command: |
             set -euo pipefail
             VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-            ARCHIVE_ROOT=argon-$VERSION-linux-x86_64
+            ARCHIVE_ROOT=argon-$VERSION-cpu-linux-x86_64
             LIST=$(tar -tzf "out/$ARCHIVE_ROOT.tar.gz")
             echo "$LIST" | sed -n '1,60p'
             if echo "$LIST" | grep -Eiq '\.moc3|Live2DCubism|\.model3\.json|assets/character/'; then
@@ -386,7 +388,7 @@ jobs:
           command: |
             set -euo pipefail
             VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-            ARCHIVE_ROOT=argon-$VERSION-linux-x86_64
+            ARCHIVE_ROOT=argon-$VERSION-cpu-linux-x86_64
             rm -rf smoke && mkdir smoke
             tar -xzf "out/$ARCHIVE_ROOT.tar.gz" -C smoke
             BIN="smoke/$ARCHIVE_ROOT/Argon"
@@ -458,44 +460,47 @@ jobs:
           command: |
             $ErrorActionPreference = 'Stop'
             $version = ((Select-String -Path Cargo.toml -Pattern '^version' -List).Line -split '"')[1]
-            $archiveRoot = "argon-$version-windows-x86_64"
+            $base = "argon-$version-directml-windows-x86_64"
+            $cuda = "argon-$version-cuda-windows-x86_64"
             $rel = "target/x86_64-pc-windows-msvc/release"
-            New-Item -ItemType Directory -Force "$archiveRoot/assets", "cuda-addon", "out" | Out-Null
-            Copy-Item "$rel/Argon.exe" "$archiveRoot/"
-            Copy-Item README.md, LICENSE-MIT, LICENSE-APACHE "$archiveRoot/"
-            Copy-Item licenses/THIRD_PARTY_LICENSES.html "$archiveRoot/"
-            Copy-Item -Recurse pkg-assets/model "$archiveRoot/assets/"
-            # Default zip: DirectML + the shared EP glue. CUDA is separate.
-            Copy-Item "$rel/DirectML.dll", "$rel/onnxruntime_providers_shared.dll" "$archiveRoot/"
-            Copy-Item "$rel/onnxruntime_providers_cuda.dll" cuda-addon/
-            Compress-Archive -Path "$archiveRoot" -DestinationPath "out/$archiveRoot.zip" -Force
-            Compress-Archive -Path "cuda-addon/*" -DestinationPath "out/argon-$version-cuda-windows-x86_64.zip" -Force
+            New-Item -ItemType Directory -Force "$base/assets", "out" | Out-Null
+            Copy-Item "$rel/Argon.exe" "$base/"
+            Copy-Item README.md, LICENSE-MIT, LICENSE-APACHE "$base/"
+            Copy-Item licenses/THIRD_PARTY_LICENSES.html "$base/"
+            Copy-Item -Recurse pkg-assets/model "$base/assets/"
+            Copy-Item "$rel/DirectML.dll", "$rel/onnxruntime_providers_shared.dll" "$base/"
+            Compress-Archive -Path $base -DestinationPath "out/$base.zip" -Force
+            # CUDA: full app folder plus the CUDA provider DLL
+            Copy-Item -Recurse $base $cuda
+            Copy-Item "$rel/onnxruntime_providers_cuda.dll" "$cuda/"
+            Compress-Archive -Path $cuda -DestinationPath "out/$cuda.zip" -Force
       - run:
           name: Guard against proprietary Live2D content in archives
           command: |
             $ErrorActionPreference = 'Stop'
             $version = ((Select-String -Path Cargo.toml -Pattern '^version' -List).Line -split '"')[1]
-            $archiveRoot = "argon-$version-windows-x86_64"
             Add-Type -AssemblyName System.IO.Compression.FileSystem
-            $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path "out/$archiveRoot.zip"))
-            $names = @($zip.Entries | ForEach-Object { $_.FullName -replace '\\','/' })
-            $zip.Dispose()
-            $names | Select-Object -First 60
-            if ($names | Where-Object { $_ -match '(?i)\.moc3|Live2DCubism|\.model3\.json|assets/character/' }) {
-              throw 'proprietary Live2D content detected in the archive'
-            }
-            if (-not ($names | Where-Object { $_ -match 'assets/model/mediapipe/face_detection_short_range\.onnx$' })) {
-              throw 'face_detection_short_range.onnx missing from the archive'
-            }
-            if (-not ($names | Where-Object { $_ -match 'assets/model/mediapipe/face_landmarker_Nx3x256x256\.onnx$' })) {
-              throw 'face_landmarker_Nx3x256x256.onnx missing from the archive'
+            foreach ($archiveRoot in @("argon-$version-directml-windows-x86_64", "argon-$version-cuda-windows-x86_64")) {
+              $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path "out/$archiveRoot.zip"))
+              $names = @($zip.Entries | ForEach-Object { $_.FullName -replace '\\','/' })
+              $zip.Dispose()
+              $names | Select-Object -First 60
+              if ($names | Where-Object { $_ -match '(?i)\.moc3|Live2DCubism|\.model3\.json|assets/character/' }) {
+                throw "proprietary Live2D content detected in $archiveRoot.zip"
+              }
+              if (-not ($names | Where-Object { $_ -match 'assets/model/mediapipe/face_detection_short_range\.onnx$' })) {
+                throw "face_detection_short_range.onnx missing from $archiveRoot.zip"
+              }
+              if (-not ($names | Where-Object { $_ -match 'assets/model/mediapipe/face_landmarker_Nx3x256x256\.onnx$' })) {
+                throw "face_landmarker_Nx3x256x256.onnx missing from $archiveRoot.zip"
+              }
             }
       - run:
           name: Smoke test (headless from a clean directory)
           command: |
             $ErrorActionPreference = 'Stop'
             $version = ((Select-String -Path Cargo.toml -Pattern '^version' -List).Line -split '"')[1]
-            $archiveRoot = "argon-$version-windows-x86_64"
+            $archiveRoot = "argon-$version-directml-windows-x86_64"
             Remove-Item -Recurse -Force smoke -ErrorAction SilentlyContinue
             New-Item -ItemType Directory smoke | Out-Null
             Expand-Archive -Path "out/$archiveRoot.zip" -DestinationPath smoke -Force
@@ -576,7 +581,7 @@ jobs:
             set -euo pipefail
             VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
             REL=target/aarch64-apple-darwin/release
-            ARCHIVE_ROOT=argon-$VERSION-macos-aarch64
+            ARCHIVE_ROOT=argon-$VERSION-coreml-macos-aarch64
             APP="$ARCHIVE_ROOT/Argon.app"
             mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/assets" out
             cp "$REL/Argon" "$APP/Contents/MacOS/Argon"
@@ -594,7 +599,7 @@ jobs:
           command: |
             set -euo pipefail
             VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-            ARCHIVE_ROOT=argon-$VERSION-macos-aarch64
+            ARCHIVE_ROOT=argon-$VERSION-coreml-macos-aarch64
             LIST=$(unzip -Z1 "out/$ARCHIVE_ROOT.zip")
             echo "$LIST" | sed -n '1,60p'
             if echo "$LIST" | grep -Eiq '\.moc3|Live2DCubism|\.model3\.json|assets/character/'; then
@@ -608,7 +613,7 @@ jobs:
           command: |
             set -euo pipefail
             VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-            ARCHIVE_ROOT=argon-$VERSION-macos-aarch64
+            ARCHIVE_ROOT=argon-$VERSION-coreml-macos-aarch64
             rm -rf smoke && mkdir smoke
             ditto -x -k "out/$ARCHIVE_ROOT.zip" smoke
             BIN="smoke/$ARCHIVE_ROOT/Argon.app/Contents/MacOS/Argon"
