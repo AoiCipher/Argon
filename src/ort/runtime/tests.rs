@@ -32,8 +32,11 @@ fn options_come_from_the_inventory_not_hardcoded_values() {
     assert_eq!(options[0].value, "auto");
     assert_eq!(options[1].value, "cpu");
     assert!(options.iter().any(|o| o.value == "cuda:0"));
-    assert!(options.iter().any(|o| o.value == "directml:0"));
-    assert!(options.iter().any(|o| o.value == "directml:1"));
+    #[cfg(target_os = "windows")]
+    {
+        assert!(options.iter().any(|o| o.value == "directml:0"));
+        assert!(options.iter().any(|o| o.value == "directml:1"));
+    }
     // An empty inventory still offers Auto and CPU, nothing invented.
     let empty = RuntimeChoice::new("auto".into(), Vec::new(), None);
     assert_eq!(empty.options().len(), 2);
@@ -46,11 +49,17 @@ fn choice_round_trips_through_select_and_resolve() {
     assert_eq!(choice.current_value(), "cpu");
     assert_eq!(choice.resolve().0, LandmarkerPlan::Cpu);
     assert_eq!(choice.selected_position(), Some(1));
-    choice.select("directml:1").unwrap();
+    // DirectML only exists on Windows; CUDA is offered wherever the inventory
+    // has an NVIDIA card, so it exercises the same GPU round trip elsewhere.
+    #[cfg(target_os = "windows")]
+    let gpu_choice = ("directml:1", EpKind::DirectMl);
+    #[cfg(not(target_os = "windows"))]
+    let gpu_choice = ("cuda:0", EpKind::Cuda);
+    choice.select(gpu_choice.0).unwrap();
     assert_eq!(
         choice.resolve().0,
         LandmarkerPlan::Gpu {
-            ep: EpKind::DirectMl,
+            ep: gpu_choice.1,
             gpu: 1
         }
     );
