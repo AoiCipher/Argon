@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Argon logo">
-  <rect width="512" height="512" fill="#FFFFFF"/>
-  <circle cx="256" cy="244" r="168" fill="#5BA9E6"/>
-  <path d="M256 132L168 344h34l18-44h72l18 44h34L256 132zm0 52 24 60h-48l24-60z" fill="#FFFFFF"/>
-  <!-- <text x="256" y="414" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="44" font-weight="700" letter-spacing="8" fill="#5BA9E6">ARGON</text> -->
-</svg>
