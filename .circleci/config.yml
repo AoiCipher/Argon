@@ -9,9 +9,6 @@ parameters:
     type: enum
     enum: [all, linux, windows, macos]
     default: all
-  version:
-    type: string
-    default: ""
 
 workflows:
   fmt:
@@ -24,7 +21,6 @@ workflows:
     when:
       and:
         - equal: [api, << pipeline.trigger_source >>]
-        - equal: ["", << pipeline.parameters.version >>]
         - or:
             - equal: [all, << pipeline.parameters.platform >>]
             - equal: [linux, << pipeline.parameters.platform >>]
@@ -35,7 +31,6 @@ workflows:
     when:
       and:
         - equal: [api, << pipeline.trigger_source >>]
-        - equal: ["", << pipeline.parameters.version >>]
         - or:
             - equal: [all, << pipeline.parameters.platform >>]
             - equal: [windows, << pipeline.parameters.platform >>]
@@ -46,7 +41,6 @@ workflows:
     when:
       and:
         - equal: [api, << pipeline.trigger_source >>]
-        - equal: ["", << pipeline.parameters.version >>]
         - or:
             - equal: [all, << pipeline.parameters.platform >>]
             - equal: [macos, << pipeline.parameters.platform >>]
@@ -54,23 +48,48 @@ workflows:
       - macos
 
   release:
-    when:
-      and:
-        - equal: [api, << pipeline.trigger_source >>]
-        - not:
-            equal: ["", << pipeline.parameters.version >>]
     jobs:
-      - version-check
+      - version-check:
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: '/^v[0-9]+\.[0-9]+\.[0-9]+.*$/'
       - licenses:
           requires: [version-check]
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: '/^v[0-9]+\.[0-9]+\.[0-9]+.*$/'
       - release-linux:
           requires: [licenses]
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: '/^v[0-9]+\.[0-9]+\.[0-9]+.*$/'
       - release-windows:
           requires: [licenses]
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: '/^v[0-9]+\.[0-9]+\.[0-9]+.*$/'
       - release-macos:
           requires: [licenses]
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: '/^v[0-9]+\.[0-9]+\.[0-9]+.*$/'
       - publish:
           requires: [release-linux, release-windows, release-macos]
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: '/^v[0-9]+\.[0-9]+\.[0-9]+.*$/'
 
 jobs:
   fmt:
@@ -259,20 +278,11 @@ jobs:
           command: |
             set -euo pipefail
             version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-            if [ "$version" != "<< pipeline.parameters.version >>" ]; then
-              echo "pipeline version is << pipeline.parameters.version >> but Cargo.toml says $version"
+            tag="<< pipeline.git.tag >>"
+            tag="${tag#v}"
+            if [ "$version" != "$tag" ]; then
+              echo "tag << pipeline.git.tag >> has version $tag but Cargo.toml says $version"
               exit 1
-            fi
-            set +e
-            git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null 2>&1
-            status=$?
-            set -e
-            if [ "$status" -eq 0 ]; then
-              echo "tag v$version already exists on origin"
-              exit 1
-            elif [ "$status" -ne 2 ]; then
-              echo "could not query origin tags (git ls-remote exit $status)"
-              exit "$status"
             fi
 
   licenses:
@@ -347,9 +357,8 @@ jobs:
           name: Build (release, locked)
           command: |
             set -euo pipefail
-            workspace="$CIRCLE_WORKING_DIRECTORY"
-            home="$HOME"
-            remap="--remap-path-prefix=$home=. --remap-path-prefix=$workspace=."
+            workspace="$PWD"
+            remap="--remap-path-prefix=$HOME=. --remap-path-prefix=$workspace=."
             # $ORIGIN: the archive's own directory, so bundled libs are found
             # wherever the user extracts the tarball.
             export RUSTFLAGS="-C linker-features=-lld -C link-arg=-fuse-ld=bfd -C link-arg=-lstdc++ -C link-args=-Wl,-rpath,\$ORIGIN $remap"
@@ -389,7 +398,7 @@ jobs:
             VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
             ARCHIVE_ROOT=argon-$VERSION-linux-x86_64
             LIST=$(tar -tzf "out/$ARCHIVE_ROOT.tar.gz")
-            echo "$LIST" | head -60
+            echo "$LIST" | sed -n '1,60p'
             if echo "$LIST" | grep -Eiq '\.moc3|Live2DCubism|\.model3\.json|assets/character/'; then
               echo "proprietary Live2D content detected in the archive"
               exit 1
@@ -465,7 +474,8 @@ jobs:
           command: |
             $ErrorActionPreference = 'Stop'
             $env:Path = "$env:USERPROFILE\.cargo\bin;" + $env:Path
-            $env:RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=. --remap-path-prefix=$env:CIRCLE_WORKING_DIRECTORY=."
+            $workspace = (Get-Location).Path
+            $env:RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=. --remap-path-prefix=$workspace=."
             cargo build --release --locked --target x86_64-pc-windows-msvc
       - run:
           name: Package
@@ -580,7 +590,8 @@ jobs:
           command: |
             set -euo pipefail
             source "$HOME/.cargo/env"
-            remap="--remap-path-prefix=$HOME=. --remap-path-prefix=$CIRCLE_WORKING_DIRECTORY=."
+            workspace="$PWD"
+            remap="--remap-path-prefix=$HOME=. --remap-path-prefix=$workspace=."
             export RUSTFLAGS="$remap"
             cargo build --release --locked --target aarch64-apple-darwin
       - run:
@@ -609,7 +620,7 @@ jobs:
             VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
             ARCHIVE_ROOT=argon-$VERSION-macos-aarch64
             LIST=$(unzip -Z1 "out/$ARCHIVE_ROOT.zip")
-            echo "$LIST" | head -60
+            echo "$LIST" | sed -n '1,60p'
             if echo "$LIST" | grep -Eiq '\.moc3|Live2DCubism|\.model3\.json|assets/character/'; then
               echo "proprietary Live2D content detected in the archive"
               exit 1
@@ -666,15 +677,15 @@ jobs:
             TAG="v$VERSION"
             git fetch --tags --force origin
             git fetch --unshallow origin 2>/dev/null || true
-            PREVIOUS=$(git tag --list 'v*' --sort=-v:refname | grep -v "^$TAG$" | head -1 || true)
+            PREVIOUS=$(git tag --list 'v*' --sort=-v:refname | grep -v "^$TAG$" | sed -n '1p' || true)
             {
               echo "Argon $TAG"
               echo
               echo "## Changes"
               if [ -n "$PREVIOUS" ]; then
-                echo "Since $PREVIOUS:"; git log --no-merges --pretty='- %s' "$PREVIOUS"..HEAD | head -100
+                echo "Since $PREVIOUS:"; git log --no-merges --pretty='- %s' "$PREVIOUS"..HEAD | sed -n '1,100p'
               else
-                echo "Initial tagged release."; git log --no-merges --pretty='- %s' | head -50
+                echo "Initial tagged release."; git log --no-merges --pretty='- %s' | sed -n '1,50p'
               fi
               echo
               echo "## Platforms"
@@ -696,22 +707,12 @@ jobs:
               echo "- First run downloads nothing - camera + face models are bundled."
             } > body.md
       - run:
-          name: Create tag
-          command: |
-            set -euo pipefail
-            VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-            TAG="v$VERSION"
-            git config user.name "CircleCI"
-            git config user.email "ci@aoicipher.dev"
-            git tag "$TAG" "$CIRCLE_SHA1"
-            git push "https://x-access-token:${GH_TOKEN}@github.com/AoiCipher/Argon.git" "$TAG"
-      - run:
           name: Create release
           command: |
             set -euo pipefail
             VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
             TAG="v$VERSION"
-            FLAGS=(--repo AoiCipher/Argon --notes-file body.md --target "$CIRCLE_SHA1")
+            FLAGS=(--notes-file body.md --verify-tag)
             if [ "$DRAFT_RELEASE" = "true" ]; then FLAGS+=(--draft); fi
-            case "$TAG" in *-*) FLAGS+=(--prerelease) ;; esac
+            case "$VERSION" in *-*) FLAGS+=(--prerelease) ;; esac
             gh release create "$TAG" dist/* "${FLAGS[@]}"
