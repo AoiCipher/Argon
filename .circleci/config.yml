@@ -47,49 +47,26 @@ workflows:
     jobs:
       - macos
 
-  release:
+  main-release:
+    when:
+      equal: [main, << pipeline.git.branch >>]
     jobs:
-      - version-check:
-          filters:
-            branches:
-              ignore: /.*/
-            tags:
-              only: '/^v[0-9]+\.[0-9]+\.[0-9]+.*$/'
+      - fmt
+      - version-check
+      - linux
+      - windows
+      - macos
       - licenses:
           requires: [version-check]
-          filters:
-            branches:
-              ignore: /.*/
-            tags:
-              only: '/^v[0-9]+\.[0-9]+\.[0-9]+.*$/'
       - release-linux:
-          requires: [licenses]
-          filters:
-            branches:
-              ignore: /.*/
-            tags:
-              only: '/^v[0-9]+\.[0-9]+\.[0-9]+.*$/'
+          requires: [licenses, linux]
       - release-windows:
-          requires: [licenses]
-          filters:
-            branches:
-              ignore: /.*/
-            tags:
-              only: '/^v[0-9]+\.[0-9]+\.[0-9]+.*$/'
+          requires: [licenses, windows]
       - release-macos:
-          requires: [licenses]
-          filters:
-            branches:
-              ignore: /.*/
-            tags:
-              only: '/^v[0-9]+\.[0-9]+\.[0-9]+.*$/'
+          requires: [licenses, macos]
       - publish:
-          requires: [release-linux, release-windows, release-macos]
-          filters:
-            branches:
-              ignore: /.*/
-            tags:
-              only: '/^v[0-9]+\.[0-9]+\.[0-9]+.*$/'
+          requires:
+            [release-linux, release-windows, release-macos, version-check]
 
 jobs:
   fmt:
@@ -274,14 +251,13 @@ jobs:
             ! grep -nE '^\[patch(\.|\])' Cargo.toml
             ! grep -nE 'ayagami.*path[[:space:]]*=' Cargo.toml
       - run:
-          name: Check release version
+          name: Fail early if this version is already tagged
           command: |
             set -euo pipefail
-            version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-            tag="<< pipeline.git.tag >>"
-            tag="${tag#v}"
-            if [ "$version" != "$tag" ]; then
-              echo "tag << pipeline.git.tag >> has version $tag but Cargo.toml says $version"
+            VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+            TAG="v$VERSION"
+            if [ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]; then
+              echo "Tag $TAG already exists. Bump the version in Cargo.toml to create a new release."
               exit 1
             fi
 
@@ -657,27 +633,25 @@ jobs:
     docker:
       - image: cimg/base:stable
     resource_class: medium
-    environment:
-      DRAFT_RELEASE: "false"
     steps:
       - checkout
       - attach_workspace:
           at: .
       - gh/install
       - run:
-          name: Assemble release
+          name: Assemble release files
           command: |
             set -euo pipefail
-            mkdir -p dist
-            cp -a dist-linux/. dist/
-            cp -a dist-windows/. dist/
-            cp -a dist-macos/. dist/
-            (cd dist && sha256sum * > SHA256SUMS.txt)
+            rm -rf release-out && mkdir -p release-out
+            cp -a dist-linux/. release-out/
+            cp -a dist-windows/. release-out/
+            cp -a dist-macos/. release-out/
+            (cd release-out && sha256sum * > SHA256SUMS.txt)
             VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
             TAG="v$VERSION"
             git fetch --tags --force origin
             git fetch --unshallow origin 2>/dev/null || true
-            PREVIOUS=$(git tag --list 'v*' --sort=-v:refname | grep -v "^$TAG$" | sed -n '1p' || true)
+            PREVIOUS=$(git tag --list 'v*' --sort=-v:refname | sed -n '1p' || true)
             {
               echo "Argon $TAG"
               echo
@@ -687,32 +661,24 @@ jobs:
               else
                 echo "Initial tagged release."; git log --no-merges --pretty='- %s' | sed -n '1,50p'
               fi
-              echo
-              echo "## Platforms"
-              echo "- **Windows 10/11 x86_64** - extract the zip, run \`Argon.exe\`."
-              echo "- **Linux x86_64** (glibc >= 2.39 and GLIBCXX >= 3.4.31, built on Ubuntu 24.04, plus a CPU with AVX2/x86-64-v3: Intel Haswell+ / AMD Ryzen+) - \`tar xzf\` and run \`Argon\`; the shared libraries it needs are inside the archive."
-              echo "- **macOS (Apple Silicon only)** - unzip, then right-click the app → Open (it is unsigned). Intel Macs are not supported: no prebuilt ONNX Runtime exists for x86_64-apple-darwin."
-              echo "- macOS binaries require macOS 13.4 or newer and use the CoreML provider; the build links Apple's clang runtime for CoreML availability checks."
-              echo
-              echo "## GPU / inference providers"
-              echo "Face tracking picks CUDA, DirectML, CoreML or CPU at runtime and verifies the provider really ran the models; no action needed."
-              echo "- **CUDA is optional and separate**: extract the \`cuda\` add-on zip/tar next to the executable. It requires a working **NVIDIA CUDA 13 runtime and cuDNN 9** installed on your machine (driver-level install); without them CUDA is skipped and DirectML/CPU is used."
-              echo "- The add-on is separate because the CUDA provider plugin alone is ~94 MB."
-              echo
-              echo "## Known limitations"
-              echo "- Binaries are **unsigned** (no code-signing / notarization): SmartScreen and Gatekeeper will warn. ONNX Runtime binaries come from the attested pyke.io CDN (see the ort crate docs for verification steps)."
-              echo "- Linux binaries require glibc >= 2.39 and GLIBCXX >= 3.4.31; macOS binaries require macOS 13.4 or newer."
-              echo "- Linux and Windows use ONNX Runtime CUDA 13 with CUDA 13 runtime and cuDNN 9 installed separately; macOS uses CoreML."
-              echo "- **No Live2D models ship** (proprietary). Set \`character.model_path\` in \`settings.toml\` to your \`.model3.json\`; see the README."
-              echo "- First run downloads nothing - camera + face models are bundled."
             } > body.md
       - run:
-          name: Create release
+          name: Create and push tag
           command: |
             set -euo pipefail
             VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
             TAG="v$VERSION"
-            FLAGS=(--notes-file body.md --verify-tag)
-            if [ "$DRAFT_RELEASE" = "true" ]; then FLAGS+=(--draft); fi
-            case "$VERSION" in *-*) FLAGS+=(--prerelease) ;; esac
-            gh release create "$TAG" dist/* "${FLAGS[@]}"
+            if [ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]; then
+              echo "Tag $TAG already exists"; exit 1
+            fi
+            git config user.name "circleci"
+            git config user.email "ci@circleci.local"
+            git tag -a "$TAG" -m "Argon $TAG" "$CIRCLE_SHA1"
+            git push "https://x-access-token:${GH_TOKEN}@github.com/${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}.git" "refs/tags/$TAG"
+      - run:
+          name: Create prerelease
+          command: |
+            set -euo pipefail
+            VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+            TAG="v$VERSION"
+            gh release create "$TAG" release-out/* --notes-file body.md --verify-tag --prerelease
