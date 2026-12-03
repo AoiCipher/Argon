@@ -7,4 +7,3 @@ settings.toml
 /assets/model/*
 !/assets/model/.gitkeep
 /logs/
-/packaging/
