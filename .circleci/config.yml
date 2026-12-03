@@ -60,12 +60,17 @@ workflows:
         - not:
             equal: ["", << pipeline.parameters.version >>]
     jobs:
-      - linux
-      - windows
-      - macos
-      - release:
-          version: << pipeline.parameters.version >>
-          requires: [linux, windows, macos]
+      - version-check
+      - licenses:
+          requires: [version-check]
+      - release-linux:
+          requires: [licenses]
+      - release-windows:
+          requires: [licenses]
+      - release-macos:
+          requires: [licenses]
+      - publish:
+          requires: [release-linux, release-windows, release-macos]
 
 jobs:
   fmt:
@@ -84,11 +89,14 @@ jobs:
       - run: cargo fmt --check
 
   linux:
-    docker:
-      - image: cimg/rust:1.95
+    machine:
+      image: ubuntu-2404:current
     resource_class: large
     environment:
       ORT_CUDA_VERSION: "13"
+      # ort-sys ships a C++ static library; link libstdc++ explicitly so the
+      # test and release binaries resolve __cxx11 symbols on Ubuntu 24.04.
+      RUSTFLAGS: "-C link-arg=-lstdc++"
     steps:
       - checkout
       - restore_cache:
@@ -100,9 +108,22 @@ jobs:
           command: |
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends \
+              build-essential libstdc++-14-dev \
               libx11-dev libxcursor-dev libxinerama-dev libxi-dev libxrandr-dev \
               libxkbcommon-dev libwayland-dev \
               clang libclang-dev
+      - run:
+          name: Show Linux toolchain (glibc, gcc, libstdc++)
+          command: |
+            cat /etc/os-release
+            ldd --version | head -1
+            gcc --version | head -1
+            ls /usr/lib/x86_64-linux-gnu/libstdc++.so* || true
+      - run:
+          name: Install Rust 1.95
+          command: |
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -c clippy -c rustfmt --default-toolchain 1.95
+            echo 'source "$HOME/.cargo/env"' >> "$BASH_ENV"
       - run: cargo clippy --workspace --all-targets --no-deps --locked --profile ci -- -D warnings
       - run: cargo test --locked --profile ci
       - run: |
@@ -227,22 +248,477 @@ jobs:
           path: dist/Argon-macos
           destination: Argon-macos
 
-  release:
-    parameters:
-      version:
-        type: string
+  version-check:
     docker:
       - image: cimg/base:stable
+    resource_class: small
     steps:
+      - checkout
+      - run:
+          name: Verify Ayagami is not vendored or patched
+          command: |
+            set -euo pipefail
+            test ! -e lib/ayagami
+            ! grep -nE '^\[patch(\.|\])' Cargo.toml
+            ! grep -nE 'ayagami.*path[[:space:]]*=' Cargo.toml
+      - run:
+          name: Check release version
+          command: |
+            set -euo pipefail
+            version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+            if [ "$version" != "<< pipeline.parameters.version >>" ]; then
+              echo "pipeline version is << pipeline.parameters.version >> but Cargo.toml says $version"
+              exit 1
+            fi
+            set +e
+            git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null 2>&1
+            status=$?
+            set -e
+            if [ "$status" -eq 0 ]; then
+              echo "tag v$version already exists on origin"
+              exit 1
+            elif [ "$status" -ne 2 ]; then
+              echo "could not query origin tags (git ls-remote exit $status)"
+              exit "$status"
+            fi
+
+  licenses:
+    docker:
+      - image: cimg/rust:1.95
+    resource_class: medium
+    steps:
+      - checkout
+      - run:
+          name: Fetch the MediaPipe model license
+          command: |
+            set -euo pipefail
+            mkdir -p licenses
+            curl -fsSL -o licenses/models-license.txt \
+              https://raw.githubusercontent.com/yakhyo/mediapipe-face-mesh-onnx/main/LICENSE
+            grep -q 'Apache License' licenses/models-license.txt
+      - run:
+          name: Generate THIRD_PARTY_LICENSES.html (cargo-about)
+          command: |
+            set -euo pipefail
+            cargo install cargo-about --locked --features cli --quiet
+            cargo about generate -o licenses/THIRD_PARTY_LICENSES.html about.hbs
+      - persist_to_workspace:
+          root: .
+          paths:
+            - licenses
+
+  release-linux:
+    machine:
+      image: ubuntu-2404:current
+    resource_class: large
+    environment:
+      ORT_CUDA_VERSION: "13"
+      MODEL_DETECT_URL: https://github.com/yakhyo/mediapipe-face-mesh-onnx/releases/download/weights/face_detection_short_range.onnx
+      MODEL_DETECT_SHA: 2f2689b040becf555706d2cb978d2f0e3296ea82413734fba9a856c66c5f2b17
+      MODEL_MESH_URL: https://github.com/yakhyo/mediapipe-face-mesh-onnx/releases/download/weights/face_landmarker_Nx3x256x256.onnx
+      MODEL_MESH_SHA: 111795f8703cdeb6d0c68a9f3cc966a0f23f8786bb00f4577a11f461fc4276ac
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - restore_cache:
+          keys:
+            - cargo-release-linux-v1-{{ checksum "Cargo.lock" }}
+            - cargo-release-linux-v1-
+      - run:
+          name: Install Linux build dependencies
+          command: |
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends \
+              build-essential libstdc++-14-dev \
+              libx11-dev libxcursor-dev libxinerama-dev libxi-dev libxrandr-dev \
+              libxkbcommon-dev libwayland-dev \
+              libvulkan1 mesa-vulkan-drivers \
+              clang libclang-dev
+      - run:
+          name: Install Rust 1.95
+          command: |
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -c clippy -c rustfmt --default-toolchain 1.95
+            echo 'source "$HOME/.cargo/env"' >> "$BASH_ENV"
+      - run:
+          name: Download + verify the face-tracking ONNX models
+          command: |
+            set -euo pipefail
+            mkdir -p pkg-assets/model/mediapipe
+            curl -fsSL -o pkg-assets/model/mediapipe/face_detection_short_range.onnx "$MODEL_DETECT_URL"
+            curl -fsSL -o pkg-assets/model/mediapipe/face_landmarker_Nx3x256x256.onnx "$MODEL_MESH_URL"
+            cp licenses/models-license.txt pkg-assets/model/mediapipe/LICENSE
+            echo "$MODEL_DETECT_SHA *pkg-assets/model/mediapipe/face_detection_short_range.onnx" | sha256sum -c -
+            echo "$MODEL_MESH_SHA *pkg-assets/model/mediapipe/face_landmarker_Nx3x256x256.onnx" | sha256sum -c -
+      - run:
+          name: Build (release, locked)
+          command: |
+            set -euo pipefail
+            workspace="$CIRCLE_WORKING_DIRECTORY"
+            home="$HOME"
+            remap="--remap-path-prefix=$home=. --remap-path-prefix=$workspace=."
+            # $ORIGIN: the archive's own directory, so bundled libs are found
+            # wherever the user extracts the tarball.
+            export RUSTFLAGS="-C link-arg=-lstdc++ -C link-args=-Wl,-rpath,\$ORIGIN $remap"
+            cargo build --release --locked --target x86_64-unknown-linux-gnu
+      - run:
+          name: Package
+          command: |
+            set -euo pipefail
+            VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+            REL=target/x86_64-unknown-linux-gnu/release
+            ARCHIVE_ROOT=argon-$VERSION-linux-x86_64
+            mkdir -p "$ARCHIVE_ROOT/assets" cuda-addon out
+            cp "$REL/Argon" "$ARCHIVE_ROOT/"
+            cp README.md LICENSE-MIT LICENSE-APACHE "$ARCHIVE_ROOT/"
+            cp licenses/THIRD_PARTY_LICENSES.html "$ARCHIVE_ROOT/"
+            cp -r pkg-assets/model "$ARCHIVE_ROOT/assets/"
+            # Bundle every non-glibc shared library the binary resolves to,
+            # under the soname it was requested by; rpath $ORIGIN finds them.
+            ldd "$REL/Argon" | awk '$3 ~ /^\// {print $3}' | while read -r lib; do
+              name=$(basename "$lib")
+              case "$name" in
+                ld-linux*|libc.so.*|libm.so.*|libdl.so.*|libpthread.so.*|librt.so.*|libgcc_s.so.*|libstdc++.so.*) ;;
+                *) cp -L "$lib" "$ARCHIVE_ROOT/$name" ;;
+              esac
+            done
+            # The CUDA EP dlopens providers_shared alongside the plugin.
+            if compgen -G "$REL/*onnxruntime_providers_cuda.so" >/dev/null; then
+              cp "$REL"/*onnxruntime_providers_cuda.so cuda-addon/
+              cp "$REL"/*onnxruntime_providers_shared.so cuda-addon/ 2>/dev/null || true
+              tar -czf "out/argon-$VERSION-cuda-linux-x86_64.tar.gz" -C cuda-addon .
+            fi
+            tar -czf "out/$ARCHIVE_ROOT.tar.gz" "$ARCHIVE_ROOT"
+      - run:
+          name: Guard against proprietary Live2D content in archives
+          command: |
+            set -euo pipefail
+            VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+            ARCHIVE_ROOT=argon-$VERSION-linux-x86_64
+            LIST=$(tar -tzf "out/$ARCHIVE_ROOT.tar.gz")
+            echo "$LIST" | head -60
+            if echo "$LIST" | grep -Eiq '\.moc3|Live2DCubism|\.model3\.json|assets/character/'; then
+              echo "proprietary Live2D content detected in the archive"
+              exit 1
+            fi
+            echo "$LIST" | grep -q 'assets/model/mediapipe/face_detection_short_range.onnx'
+            echo "$LIST" | grep -q 'assets/model/mediapipe/face_landmarker_Nx3x256x256.onnx'
+      - run:
+          name: Smoke test (headless from a clean directory)
+          command: |
+            set -euo pipefail
+            VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+            ARCHIVE_ROOT=argon-$VERSION-linux-x86_64
+            rm -rf smoke && mkdir smoke
+            tar -xzf "out/$ARCHIVE_ROOT.tar.gz" -C smoke
+            BIN="smoke/$ARCHIVE_ROOT/Argon"
+            "$BIN" --version
+            "$BIN" --list-gpus
+      - save_cache:
+          key: cargo-release-linux-v1-{{ checksum "Cargo.lock" }}-{{ epoch }}
+          paths:
+            - ~/.cargo/registry
+            - target
+      - run:
+          name: Stage archives
+          command: |
+            mkdir -p dist-linux
+            cp out/* dist-linux/
+      - persist_to_workspace:
+          root: .
+          paths:
+            - dist-linux
+
+  release-windows:
+    executor:
+      name: win/default
+      size: large
+    environment:
+      ORT_CUDA_VERSION: "13"
+      MODEL_DETECT_URL: https://github.com/yakhyo/mediapipe-face-mesh-onnx/releases/download/weights/face_detection_short_range.onnx
+      MODEL_DETECT_SHA: 2f2689b040becf555706d2cb978d2f0e3296ea82413734fba9a856c66c5f2b17
+      MODEL_MESH_URL: https://github.com/yakhyo/mediapipe-face-mesh-onnx/releases/download/weights/face_landmarker_Nx3x256x256.onnx
+      MODEL_MESH_SHA: 111795f8703cdeb6d0c68a9f3cc966a0f23f8786bb00f4577a11f461fc4276ac
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - restore_cache:
+          keys:
+            - cargo-release-windows-v1-{{ checksum "Cargo.lock" }}
+            - cargo-release-windows-v1-
+      - run:
+          name: Install Rust 1.95
+          command: |
+            Invoke-WebRequest https://win.rustup.rs/x86_64 -OutFile rustup-init.exe
+            ./rustup-init.exe -y --profile minimal --default-toolchain 1.95
+      - run:
+          name: Download + verify the face-tracking ONNX models
+          command: |
+            $ErrorActionPreference = 'Stop'
+            New-Item -ItemType Directory -Force pkg-assets/model/mediapipe | Out-Null
+            curl.exe -fsSL -o pkg-assets/model/mediapipe/face_detection_short_range.onnx $env:MODEL_DETECT_URL
+            curl.exe -fsSL -o pkg-assets/model/mediapipe/face_landmarker_Nx3x256x256.onnx $env:MODEL_MESH_URL
+            Copy-Item licenses/models-license.txt pkg-assets/model/mediapipe/LICENSE
+            foreach ($model in @(
+              @{ Path = 'pkg-assets/model/mediapipe/face_detection_short_range.onnx'; Sha = $env:MODEL_DETECT_SHA },
+              @{ Path = 'pkg-assets/model/mediapipe/face_landmarker_Nx3x256x256.onnx'; Sha = $env:MODEL_MESH_SHA }
+            )) {
+              $actual = (Get-FileHash -Path $model.Path -Algorithm SHA256).Hash
+              if ($actual -ne $model.Sha) { throw "SHA256 mismatch for $($model.Path): $actual" }
+            }
+      - run:
+          name: Build (release, locked)
+          command: |
+            $ErrorActionPreference = 'Stop'
+            $env:Path = "$env:USERPROFILE\.cargo\bin;" + $env:Path
+            $env:RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=. --remap-path-prefix=$env:CIRCLE_WORKING_DIRECTORY=."
+            cargo build --release --locked --target x86_64-pc-windows-msvc
+      - run:
+          name: Package
+          command: |
+            $ErrorActionPreference = 'Stop'
+            $version = ((Select-String -Path Cargo.toml -Pattern '^version' -List).Line -split '"')[1]
+            $archiveRoot = "argon-$version-windows-x86_64"
+            $rel = "target/x86_64-pc-windows-msvc/release"
+            New-Item -ItemType Directory -Force "$archiveRoot/assets", "cuda-addon", "out" | Out-Null
+            Copy-Item "$rel/Argon.exe" "$archiveRoot/"
+            Copy-Item README.md, LICENSE-MIT, LICENSE-APACHE "$archiveRoot/"
+            Copy-Item licenses/THIRD_PARTY_LICENSES.html "$archiveRoot/"
+            Copy-Item -Recurse pkg-assets/model "$archiveRoot/assets/"
+            # Default zip: DirectML + the shared EP glue. CUDA is separate.
+            Copy-Item "$rel/DirectML.dll", "$rel/onnxruntime_providers_shared.dll" "$archiveRoot/"
+            Copy-Item "$rel/onnxruntime_providers_cuda.dll" cuda-addon/
+            Compress-Archive -Path "$archiveRoot" -DestinationPath "out/$archiveRoot.zip" -Force
+            Compress-Archive -Path "cuda-addon/*" -DestinationPath "out/argon-$version-cuda-windows-x86_64.zip" -Force
+      - run:
+          name: Guard against proprietary Live2D content in archives
+          command: |
+            $ErrorActionPreference = 'Stop'
+            $version = ((Select-String -Path Cargo.toml -Pattern '^version' -List).Line -split '"')[1]
+            $archiveRoot = "argon-$version-windows-x86_64"
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path "out/$archiveRoot.zip"))
+            $names = @($zip.Entries | ForEach-Object { $_.FullName -replace '\\','/' })
+            $zip.Dispose()
+            $names | Select-Object -First 60
+            if ($names | Where-Object { $_ -match '(?i)\.moc3|Live2DCubism|\.model3\.json|assets/character/' }) {
+              throw 'proprietary Live2D content detected in the archive'
+            }
+            if (-not ($names | Where-Object { $_ -match 'assets/model/mediapipe/face_detection_short_range\.onnx$' })) {
+              throw 'face_detection_short_range.onnx missing from the archive'
+            }
+            if (-not ($names | Where-Object { $_ -match 'assets/model/mediapipe/face_landmarker_Nx3x256x256\.onnx$' })) {
+              throw 'face_landmarker_Nx3x256x256.onnx missing from the archive'
+            }
+      - run:
+          name: Smoke test (headless from a clean directory)
+          command: |
+            $ErrorActionPreference = 'Stop'
+            $version = ((Select-String -Path Cargo.toml -Pattern '^version' -List).Line -split '"')[1]
+            $archiveRoot = "argon-$version-windows-x86_64"
+            Remove-Item -Recurse -Force smoke -ErrorAction SilentlyContinue
+            New-Item -ItemType Directory smoke | Out-Null
+            Expand-Archive -Path "out/$archiveRoot.zip" -DestinationPath smoke -Force
+            $bin = (Resolve-Path "smoke/$archiveRoot/Argon.exe").Path
+            foreach ($flag in @('--version', '--list-gpus')) {
+              $label = $flag.TrimStart('-')
+              $out = "smoke-$label.stdout.txt"
+              $err = "smoke-$label.stderr.txt"
+              $process = Start-Process -FilePath $bin -ArgumentList $flag -Wait -PassThru -NoNewWindow -RedirectStandardOutput $out -RedirectStandardError $err
+              Write-Output ("Windows smoke {0} exit code: 0x{1:X8}" -f $flag, [uint32]$process.ExitCode)
+              Get-Content $out -ErrorAction SilentlyContinue
+              Get-Content $err -ErrorAction SilentlyContinue
+              if ($process.ExitCode -ne 0) {
+                Get-ChildItem -Recurse smoke | ForEach-Object { "$($_.FullName) $($_.Length) bytes" }
+                throw "smoke test $flag failed with exit code $($process.ExitCode)"
+              }
+            }
+      - save_cache:
+          key: cargo-release-windows-v1-{{ checksum "Cargo.lock" }}-{{ epoch }}
+          paths:
+            - ~/.cargo/registry
+            - target
+      - run:
+          name: Stage archives
+          command: |
+            New-Item -ItemType Directory -Force dist-windows | Out-Null
+            Copy-Item out/* dist-windows/
+      - persist_to_workspace:
+          root: .
+          paths:
+            - dist-windows
+
+  release-macos:
+    macos:
+      xcode: "15.4.0"
+    resource_class: macos.m1.medium.gen1
+    environment:
+      ORT_CUDA_VERSION: "13"
+      MACOSX_DEPLOYMENT_TARGET: "13.4"
+      MODEL_DETECT_URL: https://github.com/yakhyo/mediapipe-face-mesh-onnx/releases/download/weights/face_detection_short_range.onnx
+      MODEL_DETECT_SHA: 2f2689b040becf555706d2cb978d2f0e3296ea82413734fba9a856c66c5f2b17
+      MODEL_MESH_URL: https://github.com/yakhyo/mediapipe-face-mesh-onnx/releases/download/weights/face_landmarker_Nx3x256x256.onnx
+      MODEL_MESH_SHA: 111795f8703cdeb6d0c68a9f3cc966a0f23f8786bb00f4577a11f461fc4276ac
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - restore_cache:
+          keys:
+            - cargo-release-macos-v1-{{ checksum "Cargo.lock" }}
+            - cargo-release-macos-v1-
+      - run:
+          name: Install Rust 1.95
+          command: |
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -c clippy -c rustfmt --default-toolchain 1.95
+      - run:
+          name: Download + verify the face-tracking ONNX models
+          command: |
+            set -euo pipefail
+            mkdir -p pkg-assets/model/mediapipe
+            curl -fsSL -o pkg-assets/model/mediapipe/face_detection_short_range.onnx "$MODEL_DETECT_URL"
+            curl -fsSL -o pkg-assets/model/mediapipe/face_landmarker_Nx3x256x256.onnx "$MODEL_MESH_URL"
+            cp licenses/models-license.txt pkg-assets/model/mediapipe/LICENSE
+            echo "$MODEL_DETECT_SHA *pkg-assets/model/mediapipe/face_detection_short_range.onnx" | shasum -a 256 -c -
+            echo "$MODEL_MESH_SHA *pkg-assets/model/mediapipe/face_landmarker_Nx3x256x256.onnx" | shasum -a 256 -c -
+      - run:
+          name: Build (release, locked)
+          command: |
+            set -euo pipefail
+            source "$HOME/.cargo/env"
+            remap="--remap-path-prefix=$HOME=. --remap-path-prefix=$CIRCLE_WORKING_DIRECTORY=."
+            export RUSTFLAGS="$remap"
+            cargo build --release --locked --target aarch64-apple-darwin
+      - run:
+          name: Package
+          command: |
+            set -euo pipefail
+            VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+            REL=target/aarch64-apple-darwin/release
+            ARCHIVE_ROOT=argon-$VERSION-macos-aarch64
+            APP="$ARCHIVE_ROOT/Argon.app"
+            mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/assets" out
+            cp "$REL/Argon" "$APP/Contents/MacOS/Argon"
+            cp -r pkg-assets/model "$APP/Contents/Resources/assets/"
+            cp README.md LICENSE-MIT LICENSE-APACHE "$APP/Contents/Resources/"
+            cp licenses/THIRD_PARTY_LICENSES.html "$APP/Contents/Resources/"
+            sed "s/VERSION_PLACEHOLDER/$VERSION/" packaging/Info.plist > "$APP/Contents/Info.plist"
+            # Unsigned unless a signing identity is configured.
+            if [ -n "${MACOS_CODESIGN_IDENTITY:-}" ]; then
+              codesign --force --deep -s "$MACOS_CODESIGN_IDENTITY" "$APP"
+            fi
+            ditto -c -k --keepParent "$ARCHIVE_ROOT" "out/$ARCHIVE_ROOT.zip"
+      - run:
+          name: Guard against proprietary Live2D content in archives
+          command: |
+            set -euo pipefail
+            VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+            ARCHIVE_ROOT=argon-$VERSION-macos-aarch64
+            LIST=$(unzip -Z1 "out/$ARCHIVE_ROOT.zip")
+            echo "$LIST" | head -60
+            if echo "$LIST" | grep -Eiq '\.moc3|Live2DCubism|\.model3\.json|assets/character/'; then
+              echo "proprietary Live2D content detected in the archive"
+              exit 1
+            fi
+            echo "$LIST" | grep -q 'assets/model/mediapipe/face_detection_short_range.onnx'
+            echo "$LIST" | grep -q 'assets/model/mediapipe/face_landmarker_Nx3x256x256.onnx'
+      - run:
+          name: Smoke test (headless from a clean directory)
+          command: |
+            set -euo pipefail
+            VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+            ARCHIVE_ROOT=argon-$VERSION-macos-aarch64
+            rm -rf smoke && mkdir smoke
+            ditto -x -k "out/$ARCHIVE_ROOT.zip" smoke
+            BIN="smoke/$ARCHIVE_ROOT/Argon.app/Contents/MacOS/Argon"
+            "$BIN" --version
+            "$BIN" --list-gpus
+      - save_cache:
+          key: cargo-release-macos-v1-{{ checksum "Cargo.lock" }}-{{ epoch }}
+          paths:
+            - ~/.cargo/registry
+            - target
+      - run:
+          name: Stage archives
+          command: |
+            mkdir -p dist-macos
+            cp out/* dist-macos/
+      - persist_to_workspace:
+          root: .
+          paths:
+            - dist-macos
+
+  publish:
+    docker:
+      - image: cimg/base:stable
+    resource_class: medium
+    environment:
+      DRAFT_RELEASE: "false"
+    steps:
+      - checkout
       - attach_workspace:
           at: .
       - gh/install
       - run:
-          name: Create GitHub prerelease
+          name: Assemble release
           command: |
-            gh release create "v<< parameters.version >>" \
-              --repo AoiCipher/Argon \
-              --prerelease \
-              --title "Argon << parameters.version >>" \
-              --generate-notes \
-              dist/Argon-linux dist/Argon-windows.exe dist/Argon-macos
+            set -euo pipefail
+            mkdir -p dist
+            cp -a dist-linux/. dist/
+            cp -a dist-windows/. dist/
+            cp -a dist-macos/. dist/
+            (cd dist && sha256sum * > SHA256SUMS.txt)
+            VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+            TAG="v$VERSION"
+            git fetch --tags --force origin
+            git fetch --unshallow origin 2>/dev/null || true
+            PREVIOUS=$(git tag --list 'v*' --sort=-v:refname | grep -v "^$TAG$" | head -1 || true)
+            {
+              echo "Argon $TAG"
+              echo
+              echo "## Changes"
+              if [ -n "$PREVIOUS" ]; then
+                echo "Since $PREVIOUS:"; git log --no-merges --pretty='- %s' "$PREVIOUS"..HEAD | head -100
+              else
+                echo "Initial tagged release."; git log --no-merges --pretty='- %s' | head -50
+              fi
+              echo
+              echo "## Platforms"
+              echo "- **Windows 10/11 x86_64** - extract the zip, run \`Argon.exe\`."
+              echo "- **Linux x86_64** (glibc >= 2.39 and GLIBCXX >= 3.4.31, built on Ubuntu 24.04, plus a CPU with AVX2/x86-64-v3: Intel Haswell+ / AMD Ryzen+) - \`tar xzf\` and run \`Argon\`; the shared libraries it needs are inside the archive."
+              echo "- **macOS (Apple Silicon only)** - unzip, then right-click the app → Open (it is unsigned). Intel Macs are not supported: no prebuilt ONNX Runtime exists for x86_64-apple-darwin."
+              echo "- macOS binaries require macOS 13.4 or newer and use the CoreML provider; the build links Apple's clang runtime for CoreML availability checks."
+              echo
+              echo "## GPU / inference providers"
+              echo "Face tracking picks CUDA, DirectML, CoreML or CPU at runtime and verifies the provider really ran the models; no action needed."
+              echo "- **CUDA is optional and separate**: extract the \`cuda\` add-on zip/tar next to the executable. It requires a working **NVIDIA CUDA 13 runtime and cuDNN 9** installed on your machine (driver-level install); without them CUDA is skipped and DirectML/CPU is used."
+              echo "- The add-on is separate because the CUDA provider plugin alone is ~94 MB."
+              echo
+              echo "## Known limitations"
+              echo "- Binaries are **unsigned** (no code-signing / notarization): SmartScreen and Gatekeeper will warn. ONNX Runtime binaries come from the attested pyke.io CDN (see the ort crate docs for verification steps)."
+              echo "- Linux binaries require glibc >= 2.39 and GLIBCXX >= 3.4.31; macOS binaries require macOS 13.4 or newer."
+              echo "- Linux and Windows use ONNX Runtime CUDA 13 with CUDA 13 runtime and cuDNN 9 installed separately; macOS uses CoreML."
+              echo "- **No Live2D models ship** (proprietary). Set \`character.model_path\` in \`settings.toml\` to your \`.model3.json\`; see the README."
+              echo "- First run downloads nothing - camera + face models are bundled."
+            } > body.md
+      - run:
+          name: Create tag
+          command: |
+            set -euo pipefail
+            VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+            TAG="v$VERSION"
+            git config user.name "CircleCI"
+            git config user.email "ci@aoicipher.dev"
+            git tag "$TAG" "$CIRCLE_SHA1"
+            git push "https://x-access-token:${GH_TOKEN}@github.com/AoiCipher/Argon.git" "$TAG"
+      - run:
+          name: Create release
+          command: |
+            set -euo pipefail
+            VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+            TAG="v$VERSION"
+            FLAGS=(--repo AoiCipher/Argon --notes-file body.md --target "$CIRCLE_SHA1")
+            if [ "$DRAFT_RELEASE" = "true" ]; then FLAGS+=(--draft); fi
+            case "$TAG" in *-*) FLAGS+=(--prerelease) ;; esac
+            gh release create "$TAG" dist/* "${FLAGS[@]}"
