@@ -89,6 +89,9 @@ jobs:
     resource_class: large
     environment:
       ORT_CUDA_VERSION: "13"
+      # ort-sys ships a C++ static library; link libstdc++ explicitly so the
+      # test and release binaries resolve __cxx11 symbols on Ubuntu 24.04.
+      RUSTFLAGS: "-C link-arg=-lstdc++"
     steps:
       - checkout
       - restore_cache:
@@ -100,9 +103,17 @@ jobs:
           command: |
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends \
+              build-essential libstdc++-14-dev \
               libx11-dev libxcursor-dev libxinerama-dev libxi-dev libxrandr-dev \
               libxkbcommon-dev libwayland-dev \
               clang libclang-dev
+      - run:
+          name: Show Linux toolchain (glibc, gcc, libstdc++)
+          command: |
+            cat /etc/os-release
+            ldd --version | head -1
+            gcc --version | head -1
+            ls /usr/lib/x86_64-linux-gnu/libstdc++.so* || true
       - run:
           name: Install Rust 1.95
           command: |
