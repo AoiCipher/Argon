@@ -75,6 +75,14 @@ struct RenderTarget {
     size: (u32, u32),
 }
 
+/// Uploaded atlases stop growing here; above this the extra pixels cost RAM
+/// without adding visible detail at normal window sizes.
+const ATLAS_MAX_DIM: u32 = 4096;
+
+fn atlas_cap(max_texture_size: u32) -> u32 {
+    max_texture_size.clamp(1, ATLAS_MAX_DIM)
+}
+
 /// A loaded Live2D model with all its GPU resources uploaded, ready to draw
 /// into any window surface that matches `format`.
 pub struct ModelScene {
@@ -84,7 +92,7 @@ pub struct ModelScene {
     background_bgl: wgpu::BindGroupLayout,
     view_zoom: f32,
     view_pan: (f32, f32),
-    render_max_height: u32,
+    render_max_texture_size: u32,
     render_anisotropy: u16,
     dpi_scale: f32,
     logged_size: Option<(u32, u32, u32)>,
@@ -123,7 +131,7 @@ impl ModelScene {
         ctx: &GpuContext,
         format: wgpu::TextureFormat,
         path: impl AsRef<Path>,
-        max_texture_dim: u32,
+        max_texture_size: u32,
         settings: &crate::settings::Settings,
     ) -> Result<Self, Box<dyn Error>> {
         let path = path.as_ref();
@@ -132,7 +140,7 @@ impl ModelScene {
             .and_then(Path::file_name)
             .and_then(|name| name.to_str())
             .unwrap_or("unknown");
-        match Self::load(ctx, format, path, max_texture_dim, settings) {
+        match Self::load(ctx, format, path, max_texture_size, settings) {
             Ok((scene, textures)) => {
                 crate::diag!(
                     "model: ModelScene::new id={id} path={} textures={textures} status=ok",
@@ -154,7 +162,7 @@ impl ModelScene {
         ctx: &GpuContext,
         format: wgpu::TextureFormat,
         path: &Path,
-        max_texture_dim: u32,
+        max_texture_size: u32,
         settings: &crate::settings::Settings,
     ) -> Result<(Self, usize), Box<dyn Error>> {
         let debug = settings.debug;
@@ -196,11 +204,12 @@ impl ModelScene {
         let model = Arc::new(ParsedModel::load(&mut moc_file)?);
 
         let mut textures = Vec::with_capacity(model3.file_references.textures.len());
+        let texture_cap = atlas_cap(max_texture_size);
         for reference in &model3.file_references.textures {
             let texture_path = resolve_reference(dir, reference, "png");
             textures.push(texture_for_upload(
                 &std::fs::read(&texture_path)?,
-                max_texture_dim,
+                texture_cap,
             )?);
         }
         let texture_count = textures.len();
@@ -376,7 +385,7 @@ impl ModelScene {
                 background_bgl,
                 view_zoom: 1.0,
                 view_pan: (0.0, 0.0),
-                render_max_height: settings.render.max_render_height,
+                render_max_texture_size: settings.render.max_texture_size,
                 render_anisotropy: settings.render.anisotropy.clamp(1, 16) as u16,
                 dpi_scale: 1.0,
                 logged_size: None,
@@ -596,8 +605,12 @@ impl ModelScene {
                 label: Some("argon.encoder"),
             });
 
-        let desired =
-            crate::view::target_render_size(width, height, self.view_zoom, self.render_max_height);
+        let desired = crate::view::target_render_size(
+            width,
+            height,
+            self.view_zoom,
+            self.render_max_texture_size,
+        );
         let applied =
             self.render_target
                 .update(desired, (width, height), std::time::Instant::now());
@@ -780,12 +793,12 @@ impl ModelScene {
 
     pub(crate) fn set_render_config(
         &mut self,
-        max_render_height: u32,
+        max_texture_size: u32,
         resize_debounce_ms: u64,
         anisotropy: u32,
         dpi_scale: f32,
     ) {
-        self.render_max_height = max_render_height.max(1);
+        self.render_max_texture_size = max_texture_size.max(1);
         self.render_anisotropy = anisotropy.clamp(1, 16) as u16;
         self.dpi_scale = dpi_scale;
         self.render_target.set_debounce_ms(resize_debounce_ms);

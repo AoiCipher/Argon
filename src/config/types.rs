@@ -49,6 +49,6 @@ pub struct Config {
     pub no_camera: bool,
     pub no_infer: bool,
     pub profile: bool,
-    /// `gpu.max_texture_dim`: texture atlas cap in px (8192 disables the downscale).
-    pub max_texture_dim: u32,
+    /// `render.max_texture_size`: render-target and texture-atlas cap in px.
+    pub max_texture_size: u32,
 }

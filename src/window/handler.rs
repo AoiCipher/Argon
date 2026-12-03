@@ -119,7 +119,7 @@ impl ApplicationHandler<UserEvent> for WindowManager {
                     &self.ctx,
                     target.format(),
                     path,
-                    self.max_texture_dim,
+                    self.settings.settings.render.max_texture_size,
                     &self.settings.settings,
                 )
                 .map(Box::new)
@@ -139,7 +139,7 @@ impl ApplicationHandler<UserEvent> for WindowManager {
                 ),
             );
             scene.set_render_config(
-                self.settings.settings.render.max_render_height,
+                self.settings.settings.render.max_texture_size,
                 self.settings.settings.render.resize_debounce_ms,
                 self.settings.settings.render.anisotropy,
                 window.scale_factor() as f32,
@@ -222,7 +222,7 @@ impl ApplicationHandler<UserEvent> for WindowManager {
                             &self.ctx,
                             format,
                             &path,
-                            self.max_texture_dim,
+                            self.settings.settings.render.max_texture_size,
                             &self.settings.settings,
                         )
                     });
@@ -230,7 +230,7 @@ impl ApplicationHandler<UserEvent> for WindowManager {
                     Ok(mut scene) => {
                         scene.set_view(self.view_zoom, self.view_pan);
                         scene.set_render_config(
-                            self.settings.settings.render.max_render_height,
+                            self.settings.settings.render.max_texture_size,
                             self.settings.settings.render.resize_debounce_ms,
                             self.settings.settings.render.anisotropy,
                             self.main_window().scale_factor() as f32,
@@ -553,7 +553,7 @@ impl ApplicationHandler<UserEvent> for WindowManager {
                         Some(scene) => {
                             scene.set_tracking(tracking);
                             scene.set_render_config(
-                                self.settings.settings.render.max_render_height,
+                                self.settings.settings.render.max_texture_size,
                                 self.settings.settings.render.resize_debounce_ms,
                                 self.settings.settings.render.anisotropy,
                                 state.window.scale_factor() as f32,

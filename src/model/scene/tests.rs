@@ -30,6 +30,14 @@ fn apply(host: &mut ParamHost, params: Vec<(u32, f32, String)>) {
 }
 
 #[test]
+fn atlas_cap_never_exceeds_the_memory_ceiling() {
+    assert_eq!(atlas_cap(1024), 1024);
+    assert_eq!(atlas_cap(4096), 4096);
+    assert_eq!(atlas_cap(8192), 4096);
+    assert_eq!(atlas_cap(0), 1);
+}
+
+#[test]
 fn expression_add_multiply_and_overwrite_stay_finite_and_in_range() {
     let added = expression_value(0.4, 0.3, "Add", 0.0, 1.0).unwrap();
     assert!((added - 0.7).abs() < 1e-6, "got {added}");

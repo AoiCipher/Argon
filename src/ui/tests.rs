@@ -59,6 +59,30 @@ fn preview_warning_is_drawn_until_it_is_answered() {
 }
 
 #[test]
+fn texture_size_reports_applying_and_errors() {
+    let (mut state, status, devices) = frame();
+    let runtime = RuntimeInfo::default();
+    state.tab = Tab::AppSettings;
+    let app = AppSnapshot {
+        texture_applying: true,
+        texture_error: Some("This GPU supports up to 4096 px.".into()),
+        ..Default::default()
+    };
+    let text = draw_body_with(
+        &state,
+        &status,
+        &devices,
+        &runtime,
+        &ModelSnapshot::default(),
+        &ExpressionSnapshot::default(),
+        &app,
+        1600.0,
+    );
+    assert!(text.contains("Applying…"), "{text}");
+    assert!(text.contains("This GPU supports up to 4096 px."), "{text}");
+}
+
+#[test]
 fn app_settings_shows_plain_language_controls_and_advanced() {
     let (mut state, status, devices) = frame();
     let runtime = RuntimeInfo::default();
@@ -92,8 +116,8 @@ fn app_settings_shows_plain_language_controls_and_advanced() {
         "Warn when FPS drops below",
         "fps",
         "Max texture size",
-        "Higher keeps more detail when zoomed in, but uses more memory.",
-        "Low is for weak PCs; Maximum is for strong PCs and 8K models.",
+        "Higher keeps more detail when zoomed in, but uses more GPU and memory.",
+        "8192 costs more. Applies right away.",
         "Advanced",
         "Model",
         "Rescan",

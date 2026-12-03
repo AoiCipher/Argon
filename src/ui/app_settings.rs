@@ -194,9 +194,15 @@ pub fn show(
                 actions.push(UiAction::SetTextureSize(position));
             }
         });
+        if app.texture_applying {
+            hint(ui, "Applying…");
+        }
+        if let Some(error) = &app.texture_error {
+            hint(ui, error);
+        }
         hint(
             ui,
-            "Higher keeps more detail when zoomed in, but uses more memory. Low is for weak PCs; Maximum is for strong PCs and 8K models. Applies the next time the model loads.",
+            "Higher keeps more detail when zoomed in, but uses more GPU and memory. 8192 costs more. Applies right away.",
         );
     });
 

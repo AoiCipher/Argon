@@ -40,19 +40,19 @@ impl Config {
             profile: get("debug_settings.profile")
                 .or_else(|| get("debug.profile"))
                 .is_some_and(|v| v == "true"),
-            max_texture_dim: parse_u32(
-                "gpu.max_texture_dim",
-                defaults.gpu.max_texture_dim,
+            max_texture_size: parse_u32(
+                "render.max_texture_size",
+                defaults.render.max_texture_size,
                 &get,
                 &mut warnings,
             ),
         };
-        if config.max_texture_dim == 0 {
+        if config.max_texture_size == 0 {
             warnings.push(format!(
-                "gpu.max_texture_dim=\"0\" rejected: expected an integer of at least 1; using {} instead",
-                defaults.gpu.max_texture_dim
+                "render.max_texture_size=\"0\" rejected: expected an integer of at least 1; using {} instead",
+                defaults.render.max_texture_size
             ));
-            config.max_texture_dim = defaults.gpu.max_texture_dim;
+            config.max_texture_size = defaults.render.max_texture_size;
         }
         (config, warnings)
     }

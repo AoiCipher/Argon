@@ -74,7 +74,10 @@ pub struct WindowManager {
     pub(super) windows: HashMap<WindowId, WindowState>,
     pub(super) camera: CameraService,
     pub(super) camera_shutdown_attempted: bool,
-    pub(super) max_texture_dim: u32,
+    /// The dropdown change is waiting for the render target to reach its size.
+    pub(super) texture_applying: bool,
+    /// Last texture-size failure shown in the Display card.
+    pub(super) texture_error: Option<String>,
     /// Shared camera snapshot the UI reads; the camera notify callback writes it.
     pub(super) hub: UiHub,
     pub(super) proxy: EventLoopProxy<UserEvent>,
@@ -160,14 +163,23 @@ impl WindowManager {
     pub(crate) fn new(
         ctx: GpuContext,
         camera: CameraService,
-        max_texture_dim: u32,
         hub: UiHub,
         proxy: EventLoopProxy<UserEvent>,
-        settings: SettingsStore,
+        mut settings: SettingsStore,
         runtime: crate::ort::runtime::RuntimeChoice,
         model_slot: crate::ort::ModelSlot,
     ) -> std::io::Result<Self> {
         let debug = settings.settings.debug;
+        let limit = ctx.device.limits().max_texture_dimension_2d;
+        let mut texture_error = None;
+        if settings.settings.render.max_texture_size > limit {
+            let fallback = super::ui_bridge::largest_texture_preset(limit).unwrap_or(limit);
+            settings.settings.render.max_texture_size = fallback;
+            texture_error = Some(format!(
+                "This GPU supports up to {limit} px; using {fallback} px."
+            ));
+            settings.persist();
+        }
         let asset_root = crate::assets::root(
             (!settings.settings.character.assets_root.is_empty())
                 .then_some(settings.settings.character.assets_root.as_str()),
@@ -181,7 +193,8 @@ impl WindowManager {
             windows: HashMap::new(),
             camera,
             camera_shutdown_attempted: false,
-            max_texture_dim,
+            texture_applying: false,
+            texture_error,
             hub,
             proxy,
             ui: ui_from_env(),

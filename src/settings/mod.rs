@@ -16,7 +16,7 @@ pub(crate) use store::{migrate_settings_if_needed, settings_path_with, settings_
 
 #[cfg(test)]
 pub(crate) use store::{
-    CameraSettings, CharacterSettings, DebugSettings, GpuSettings, TrackingSettings,
+    CameraSettings, CharacterSettings, DebugSettings, GpuSettings, RenderSettings, TrackingSettings,
 };
 
 #[cfg(test)]

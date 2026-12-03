@@ -94,7 +94,6 @@ impl Default for CameraSettings {
 pub(crate) struct GpuSettings {
     pub render: Option<usize>,
     pub landmarker: String,
-    pub max_texture_dim: u32,
 }
 
 impl Default for GpuSettings {
@@ -102,7 +101,6 @@ impl Default for GpuSettings {
         Self {
             render: None,
             landmarker: "auto".into(),
-            max_texture_dim: 8192,
         }
     }
 }
@@ -128,7 +126,7 @@ impl Default for RendererSettings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct RenderSettings {
-    pub max_render_height: u32,
+    pub max_texture_size: u32,
     pub resize_debounce_ms: u64,
     pub anisotropy: u32,
 }
@@ -136,7 +134,7 @@ pub(crate) struct RenderSettings {
 impl Default for RenderSettings {
     fn default() -> Self {
         Self {
-            max_render_height: 2160,
+            max_texture_size: 4096,
             resize_debounce_ms: 150,
             anisotropy: 4,
         }
@@ -345,11 +343,10 @@ impl Settings {
             "camera.no_infer" => self.camera.no_infer.to_string(),
             "gpu.render" => self.gpu.render?.to_string(),
             "gpu.landmarker" => self.gpu.landmarker.clone(),
-            "gpu.max_texture_dim" => self.gpu.max_texture_dim.to_string(),
             "renderer.show_fps" => self.renderer.show_fps.to_string(),
             "renderer.low_fps_threshold" => self.renderer.low_fps_threshold.to_string(),
             "renderer.low_fps_warning" => self.renderer.low_fps_warning.to_string(),
-            "render.max_render_height" => self.render.max_render_height.to_string(),
+            "render.max_texture_size" => self.render.max_texture_size.to_string(),
             "render.resize_debounce_ms" => self.render.resize_debounce_ms.to_string(),
             "render.anisotropy" => self.render.anisotropy.to_string(),
             "effects.auto_blink" => self.effects.auto_blink.clone(),
@@ -590,7 +587,7 @@ fn missing_new_keys(path: &Path) -> bool {
                 || !text.contains("preview_height")
                 || !text.contains("window_width")
                 || !text.contains("blink_duration_ms")
-                || !text.contains("max_render_height")
+                || !text.contains("max_texture_size")
                 || text.contains("# Setting for ")
                 || text.contains("last_character")
                 || text.contains("camera_on")
@@ -713,6 +710,8 @@ const LEGACY_KEYS: &[&str] = &[
     "character.id",
     "character.landmarker_id",
     "effects.auto_breath",
+    "gpu.max_texture_dim",
+    "render.max_render_height",
 ];
 const LEGACY_SECTIONS: &[&str] = &["last_camera"];
 
@@ -750,6 +749,28 @@ fn section<T: DeserializeOwned + Default>(
         Err(_) => {
             warnings.push(format!("[{name}] has an invalid value; using its defaults"));
             T::default()
+        }
+    }
+}
+
+/// Read one integer from a section, naming the full key when it is invalid.
+fn section_u32(
+    table: &toml::Table,
+    section: &str,
+    key: &str,
+    warnings: &mut Vec<String>,
+) -> Option<u32> {
+    let value = table
+        .get(section)
+        .and_then(toml::Value::as_table)
+        .and_then(|section| section.get(key))?;
+    match value.clone().try_into::<u32>() {
+        Ok(value) => Some(value),
+        Err(_) => {
+            warnings.push(format!(
+                "{section}.{key} has an invalid value; using its default"
+            ));
+            None
         }
     }
 }
@@ -882,19 +903,26 @@ pub(super) fn load(path: &Path) -> (Settings, bool, Vec<String>) {
         settings.gpu.landmarker = value;
     }
     let defaults = Settings::default();
-    if settings.gpu.max_texture_dim == 0 {
-        warnings.push(format!(
-            "gpu.max_texture_dim must be at least 1; using {}",
-            defaults.gpu.max_texture_dim
-        ));
-        settings.gpu.max_texture_dim = defaults.gpu.max_texture_dim;
+    // One texture-size setting. Read the canonical key first, then carry the
+    // two older keys over once; both are removed on the next save.
+    let canonical = section_u32(&table, "render", "max_texture_size", &mut warnings);
+    let legacy_texture = section_u32(&table, "gpu", "max_texture_dim", &mut warnings);
+    let legacy_height = section_u32(&table, "render", "max_render_height", &mut warnings);
+    if let Some(value) = canonical {
+        settings.render.max_texture_size = value;
+    } else if let Some(value) = legacy_texture {
+        settings.render.max_texture_size = value;
+        warnings.push("gpu.max_texture_dim moved to render.max_texture_size".into());
+    } else if let Some(value) = legacy_height {
+        settings.render.max_texture_size = value;
+        warnings.push("render.max_render_height moved to render.max_texture_size".into());
     }
-    if settings.render.max_render_height == 0 {
+    if settings.render.max_texture_size == 0 {
         warnings.push(format!(
-            "render.max_render_height must be at least 1; using {}",
-            defaults.render.max_render_height
+            "render.max_texture_size must be at least 1; using {}",
+            defaults.render.max_texture_size
         ));
-        settings.render.max_render_height = defaults.render.max_render_height;
+        settings.render.max_texture_size = defaults.render.max_texture_size;
     }
     if settings.render.anisotropy == 0 || settings.render.anisotropy > 16 {
         warnings.push(format!(
@@ -1100,10 +1128,6 @@ fn comments() -> Vec<(&'static str, &'static str)> {
             "gpu.landmarker",
             "# Face-tracking device: auto, cpu, cuda:N, directml:N, or a GPU name.",
         ),
-        (
-            "gpu.max_texture_dim",
-            "# Largest texture edge; lower it to save VRAM.",
-        ),
         ("renderer.show_fps", "# Show an FPS counter over the model."),
         (
             "renderer.low_fps_threshold",
@@ -1114,8 +1138,8 @@ fn comments() -> Vec<(&'static str, &'static str)> {
             "# Color the counter when FPS is low.",
         ),
         (
-            "render.max_render_height",
-            "# Maximum render target height in pixels; caps zoomed render targets.",
+            "render.max_texture_size",
+            "# Largest render target edge in pixels; 8192 costs more GPU and memory.",
         ),
         (
             "render.resize_debounce_ms",
@@ -1329,8 +1353,8 @@ fn updates(settings: &Settings) -> Vec<(&'static str, String)> {
         ("camera.no_camera", settings.camera.no_camera.to_string()),
         ("camera.no_infer", settings.camera.no_infer.to_string()),
         (
-            "gpu.max_texture_dim",
-            settings.gpu.max_texture_dim.to_string(),
+            "render.max_texture_size",
+            settings.render.max_texture_size.to_string(),
         ),
         ("gpu.landmarker", string("", &settings.gpu.landmarker)),
         ("renderer.show_fps", settings.renderer.show_fps.to_string()),
@@ -1341,10 +1365,6 @@ fn updates(settings: &Settings) -> Vec<(&'static str, String)> {
         (
             "renderer.low_fps_warning",
             settings.renderer.low_fps_warning.to_string(),
-        ),
-        (
-            "render.max_render_height",
-            settings.render.max_render_height.to_string(),
         ),
         (
             "render.resize_debounce_ms",

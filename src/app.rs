@@ -206,7 +206,6 @@ pub(crate) fn run(settings: Settings, raw_args: Vec<String>) -> Result<(), Box<d
     let mut wm = WindowManager::new(
         ctx,
         camera.clone(),
-        config.max_texture_dim,
         hub,
         proxy,
         settings_store,

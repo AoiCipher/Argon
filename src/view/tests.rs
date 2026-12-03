@@ -48,33 +48,63 @@ fn pan_clamped() {
 }
 
 #[test]
-fn target_size_follows_zoom_and_budget_1900x1080() {
-    assert_eq!(target_render_size(1900, 1080, 1.0, 2160), (1900, 1080));
-    assert_eq!(target_render_size(1900, 1080, 2.0, 2160), (3840, 2048));
-    assert_eq!(target_render_size(1900, 1080, 4.0, 2160), (3840, 2048));
+fn target_size_at_one_x_is_the_window_and_never_the_cap() {
+    assert_eq!(target_render_size(1920, 1080, 1.0, 8192), (1920, 1080));
+    assert_eq!(target_render_size(1920, 1080, 1.0, 2048), (1920, 1080));
+    assert_eq!(target_render_size(1920, 1080, 0.5, 8192), (1920, 1080));
 }
 
 #[test]
-fn target_size_follows_zoom_and_budget_1280x720() {
-    assert_eq!(target_render_size(1280, 720, 1.0, 2160), (1280, 720));
-    assert_eq!(target_render_size(1280, 720, 2.0, 2160), (2816, 1536));
-    assert_eq!(target_render_size(1280, 720, 4.0, 2160), (3840, 2048));
+fn target_size_at_two_x_follows_zoom_and_cap() {
+    assert_eq!(target_render_size(1920, 1080, 2.0, 8192), (4096, 2304));
+    assert_eq!(target_render_size(1920, 1080, 2.0, 4096), (4096, 2304));
+    assert_eq!(target_render_size(1920, 1080, 2.0, 2560), (2560, 1440));
+    assert_eq!(target_render_size(1920, 1080, 2.0, 2048), (2048, 1152));
+}
+
+#[test]
+fn target_size_at_four_x_follows_zoom_and_cap() {
+    assert_eq!(target_render_size(1920, 1080, 4.0, 8192), (7936, 4352));
+    assert_eq!(target_render_size(1920, 1080, 4.0, 4096), (4096, 2304));
+    assert_eq!(target_render_size(1920, 1080, 4.0, 2048), (2048, 1152));
+}
+
+#[test]
+fn target_size_is_clamped_to_the_cap() {
+    for cap in [1024, 2048, 2560, 4096, 8192] {
+        for zoom in [1.0, 2.0, 4.0] {
+            let (w, h) = target_render_size(1920, 1080, zoom, cap);
+            assert!(w <= cap, "width {w} exceeds cap {cap}");
+            assert!(h <= cap, "height {h} exceeds cap {cap}");
+        }
+    }
 }
 
 #[test]
 fn target_size_cap_keeps_aspect_ratio() {
-    let (w, h) = target_render_size(1900, 1080, 4.0, 2160);
-    assert!(h <= 2160);
-    let aspect = 1900.0 / 1080.0;
+    let (w, h) = target_render_size(1920, 1080, 2.0, 2048);
+    let aspect = 1920.0 / 1080.0;
     let got = w as f32 / h as f32;
-    assert!((got - aspect).abs() < 0.15, "aspect drift too large: {got}");
+    assert!((got - aspect).abs() < 0.02, "aspect drift too large: {got}");
 }
 
 #[test]
 fn target_size_changes_in_steps() {
-    let (w, h) = target_render_size(1280, 720, 2.3, 4096);
+    let (w, h) = target_render_size(1280, 720, 2.3, 8192);
     assert_eq!(w % 256, 0);
     assert_eq!(h % 256, 0);
+}
+
+#[test]
+fn changing_the_cap_changes_the_target_without_a_restart() {
+    let window = (1920, 1080);
+    let mut state = RenderTargetState::new(0, window.0, window.1);
+    let t0 = std::time::Instant::now();
+    let big = target_render_size(window.0, window.1, 2.0, 4096);
+    assert_eq!(state.update(big, window, t0), big);
+    let small = target_render_size(window.0, window.1, 2.0, 2048);
+    assert_ne!(big, small);
+    assert_eq!(state.update(small, window, t0), small);
 }
 
 #[test]
@@ -117,4 +147,33 @@ fn render_target_debounce_applies_after_delay() {
         desired
     );
     assert_eq!(state.applied(), desired);
+}
+
+#[test]
+fn render_target_shrinks_after_delay() {
+    let mut state = RenderTargetState::new(150, 800, 600);
+    let t0 = std::time::Instant::now();
+    let big = (1600, 1200);
+    assert_eq!(state.update(big, (800, 600), t0), (800, 600));
+    assert_eq!(
+        state.update(big, (800, 600), t0 + std::time::Duration::from_millis(160)),
+        big
+    );
+    let small = (1200, 900);
+    assert_eq!(
+        state.update(
+            small,
+            (800, 600),
+            t0 + std::time::Duration::from_millis(170)
+        ),
+        big
+    );
+    assert_eq!(
+        state.update(
+            small,
+            (800, 600),
+            t0 + std::time::Duration::from_millis(330)
+        ),
+        small
+    );
 }

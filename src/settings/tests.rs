@@ -122,6 +122,7 @@ fn patch_writes_preserve_hand_edits_and_drop_legacy_keys() {
 # My portable rig
 version = 1
 
+# old logo toggle
 hide_logo = true
 last_character = \"NaraXZ\"
 camera_on = true
@@ -153,6 +154,7 @@ auto_breath = \"always\"
     assert!(text.contains("[custom]\nnote = \"keep me\""), "{text}");
     assert!(text.contains("# My own note"), "{text}");
     assert!(!text.contains("hide_logo"), "{text}");
+    assert!(!text.contains("# old logo toggle"), "{text}");
     assert!(!text.contains("[last_camera]"), "{text}");
     assert!(!text.contains("auto_breath"), "{text}");
     assert!(!text.contains("camera_on"), "{text}");
@@ -314,15 +316,73 @@ fn balanced_defaults_stay_inside_the_gpu_budget() {
     assert_eq!(settings.performance.idle_render_fps, 30);
     assert_eq!(settings.performance.preview_fps, 30);
     assert_eq!(settings.renderer.low_fps_threshold, 24);
-    assert_eq!(settings.gpu.max_texture_dim, 8192);
+    assert_eq!(settings.render.max_texture_size, 4096);
 }
 
 #[test]
 fn render_defaults_are_stable() {
     let render = Settings::default().render;
-    assert_eq!(render.max_render_height, 2160);
+    assert_eq!(render.max_texture_size, 4096);
     assert_eq!(render.resize_debounce_ms, 150);
     assert_eq!(render.anisotropy, 4);
+}
+
+#[test]
+fn legacy_texture_keys_migrate_to_one_setting() {
+    let dir = Temp::new();
+    std::fs::write(
+        dir.file(),
+        "version = 1\n[gpu]\nmax_texture_dim = 2048\n[render]\nmax_render_height = 2160\n",
+    )
+    .unwrap();
+    let (settings, _, warnings) = load(&dir.file());
+    assert_eq!(settings.render.max_texture_size, 2048);
+    assert!(
+        warnings.iter().any(|w| w.contains("gpu.max_texture_dim")),
+        "{warnings:?}"
+    );
+    save(&settings, &dir.file());
+    let text = std::fs::read_to_string(dir.file()).unwrap();
+    assert!(text.contains("max_texture_size = 2048"), "{text}");
+    assert!(!text.contains("max_texture_dim"), "{text}");
+    assert!(!text.contains("max_render_height"), "{text}");
+
+    // A canonical value wins over a stale old key.
+    std::fs::write(
+        dir.file(),
+        "version = 1\n[gpu]\nmax_texture_dim = 8192\n[render]\nmax_texture_size = 1024\n",
+    )
+    .unwrap();
+    let (settings, _, _) = load(&dir.file());
+    assert_eq!(settings.render.max_texture_size, 1024);
+}
+
+#[test]
+fn legacy_render_height_migrates_when_texture_dim_is_absent() {
+    let dir = Temp::new();
+    std::fs::write(
+        dir.file(),
+        "version = 1\n[render]\nmax_render_height = 2560\n",
+    )
+    .unwrap();
+    let (settings, _, warnings) = load(&dir.file());
+    assert_eq!(settings.render.max_texture_size, 2560);
+    assert!(
+        warnings.iter().any(|w| w.contains("max_render_height")),
+        "{warnings:?}"
+    );
+}
+
+#[test]
+fn zero_texture_size_falls_back_to_the_default() {
+    let dir = Temp::new();
+    std::fs::write(dir.file(), "version = 1\n[render]\nmax_texture_size = 0\n").unwrap();
+    let (settings, _, warnings) = load(&dir.file());
+    assert_eq!(settings.render.max_texture_size, 4096);
+    assert!(
+        warnings.iter().any(|w| w.contains("max_texture_size")),
+        "{warnings:?}"
+    );
 }
 
 #[test]

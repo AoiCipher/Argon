@@ -18,12 +18,37 @@ use super::startup::selected_device_index;
 const SMOOTHING: [&str; 4] = ["off", "low", "medium", "high"];
 const BLINK_THRESHOLDS: [f32; 5] = [0.03, 0.06, 0.10, 0.16, 0.25];
 const PRESETS: [&str; 3] = ["Battery saver", "Balanced", "Smooth"];
-const TEXTURE_PRESETS: [(u32, &str); 4] = [
+const TEXTURE_PRESETS: [(u32, &str); 5] = [
     (1024, "Low · 1024 px"),
     (2048, "Medium · 2048 px"),
+    (2560, "Medium high · 2560 px"),
     (4096, "High · 4096 px"),
     (8192, "Maximum · 8192 px"),
 ];
+
+/// Presets the device can actually allocate, in ascending order.
+pub(super) fn texture_presets(limit: u32) -> Vec<(u32, &'static str)> {
+    TEXTURE_PRESETS
+        .into_iter()
+        .filter(|(size, _)| *size <= limit)
+        .collect()
+}
+
+/// Largest preset the device can allocate, used when a saved value is too big.
+pub(super) fn largest_texture_preset(limit: u32) -> Option<u32> {
+    texture_presets(limit).last().map(|(size, _)| *size)
+}
+
+/// Accept a dropdown choice only when the device can allocate it.
+pub(super) fn apply_texture_size(current: u32, requested: u32, limit: u32) -> Result<u32, String> {
+    if requested > limit {
+        Err(format!(
+            "This GPU supports up to {limit} px; keeping {current} px."
+        ))
+    } else {
+        Ok(requested)
+    }
+}
 
 /// egui supplies focus-only keys everywhere. Global-safe keys are polled by the
 /// window loop on Windows; elsewhere egui is their only source and they work
@@ -82,6 +107,7 @@ impl WindowManager {
         devices.preview_open = preview_open;
         let models = self.model_snapshot();
         let expressions = self.expression_snapshot(&ui_state);
+        self.refresh_texture_applying();
         let app = self.app_snapshot(&runtime_info);
         let Some(egui_state) = self.egui_state.as_mut() else {
             return;
@@ -302,6 +328,39 @@ impl WindowManager {
         }
     }
 
+    /// Clear the "Applying…" state once the scene has the target the new cap asks for.
+    fn refresh_texture_applying(&mut self) {
+        if !self.texture_applying {
+            return;
+        }
+        let Some(main) = self.main_id else {
+            self.texture_applying = false;
+            return;
+        };
+        let Some(state) = self.windows.get(&main) else {
+            self.texture_applying = false;
+            return;
+        };
+        let Content::Model { scene, .. } = &state.content else {
+            self.texture_applying = false;
+            return;
+        };
+        let Some(scene) = scene else {
+            self.texture_applying = false;
+            return;
+        };
+        let size = state.window.inner_size();
+        let desired = crate::view::target_render_size(
+            size.width,
+            size.height,
+            self.view_zoom,
+            self.settings.settings.render.max_texture_size,
+        );
+        if scene.render_target_size() == desired {
+            self.texture_applying = false;
+        }
+    }
+
     fn app_snapshot(&self, runtime: &RuntimeInfo) -> AppSnapshot {
         let settings = &self.settings.settings;
         let mut run_on_reason = runtime.lock_reason.clone();
@@ -355,13 +414,15 @@ impl WindowManager {
                 low_fps_warning: settings.renderer.low_fps_warning,
             },
             low_fps_threshold: settings.renderer.low_fps_threshold.to_string(),
-            texture_options: TEXTURE_PRESETS
-                .iter()
+            texture_options: texture_presets(self.ctx.device.limits().max_texture_dimension_2d)
+                .into_iter()
                 .map(|(_, label)| label.to_string())
                 .collect(),
-            texture_selected: TEXTURE_PRESETS
+            texture_selected: texture_presets(self.ctx.device.limits().max_texture_dimension_2d)
                 .iter()
-                .position(|(size, _)| *size == settings.gpu.max_texture_dim),
+                .position(|(size, _)| *size == settings.render.max_texture_size),
+            texture_applying: self.texture_applying,
+            texture_error: self.texture_error.clone(),
             debug: settings.debug,
             settings_path: settings_path()
                 .map(|path| path.display().to_string())
@@ -377,18 +438,13 @@ impl WindowManager {
 
     fn preset_position(&self) -> Option<usize> {
         let p = &self.settings.settings.performance;
-        let values = [
-            (8, 20, 12, 15, 1024),
-            (10, 30, 30, 30, 2048),
-            (15, 45, 45, 30, 2048),
-        ];
+        let values = [(8, 20, 12, 15), (10, 30, 30, 30), (15, 45, 45, 30)];
         values.iter().position(|v| {
             v == &(
                 p.tracking_fps,
                 p.render_fps,
                 p.idle_render_fps,
                 p.preview_fps,
-                self.settings.settings.gpu.max_texture_dim,
             )
         })
     }
@@ -850,12 +906,11 @@ impl WindowManager {
                 }
                 UiAction::SetPreset(position) => {
                     let values = [
-                        (8, 20, 12, 15, 1024, 24),
-                        (10, 30, 30, 30, 2048, 24),
-                        (15, 45, 45, 30, 2048, 24),
+                        (8, 20, 12, 15, 24),
+                        (10, 30, 30, 30, 24),
+                        (15, 45, 45, 30, 24),
                     ];
-                    let Some((tracking, render, idle, preview, texture, threshold)) =
-                        values.get(position)
+                    let Some((tracking, render, idle, preview, threshold)) = values.get(position)
                     else {
                         continue;
                     };
@@ -864,9 +919,7 @@ impl WindowManager {
                     settings.performance.render_fps = *render;
                     settings.performance.idle_render_fps = *idle;
                     settings.performance.preview_fps = *preview;
-                    settings.gpu.max_texture_dim = *texture;
                     settings.renderer.low_fps_threshold = *threshold;
-                    self.max_texture_dim = *texture;
                     self.settings.persist();
                     self.main_window().request_redraw();
                 }
@@ -895,11 +948,22 @@ impl WindowManager {
                     self.settings.persist();
                 }
                 UiAction::SetTextureSize(position) => {
-                    let Some((size, _)) = TEXTURE_PRESETS.get(position) else {
+                    let limit = self.ctx.device.limits().max_texture_dimension_2d;
+                    let presets = texture_presets(limit);
+                    let Some((size, _)) = presets.get(position) else {
                         continue;
                     };
-                    self.settings.settings.gpu.max_texture_dim = *size;
-                    self.settings.persist();
+                    let current = self.settings.settings.render.max_texture_size;
+                    match apply_texture_size(current, *size, limit) {
+                        Ok(size) => {
+                            self.texture_error = None;
+                            self.settings.settings.render.max_texture_size = size;
+                            self.settings.persist();
+                            self.texture_applying = true;
+                        }
+                        Err(error) => self.texture_error = Some(error),
+                    }
+                    self.main_window().request_redraw();
                 }
                 UiAction::SetNumber(key, value) => {
                     let Ok(number) = value.trim().parse::<u32>() else {

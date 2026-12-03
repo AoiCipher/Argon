@@ -23,8 +23,11 @@ fn settings_are_the_only_configuration_source() {
         },
         gpu: crate::settings::GpuSettings {
             landmarker: "cpu".into(),
-            max_texture_dim: 999,
             ..crate::settings::GpuSettings::default()
+        },
+        render: crate::settings::RenderSettings {
+            max_texture_size: 999,
+            ..crate::settings::RenderSettings::default()
         },
         camera: crate::settings::CameraSettings {
             no_camera: true,
@@ -43,7 +46,7 @@ fn settings_are_the_only_configuration_source() {
     assert_eq!(config.assets_root.as_deref(), Some("some/assets"));
     assert!(config.no_camera && config.profile);
     assert_eq!(config.landmarker, LandmarkerTarget::Cpu);
-    assert_eq!(config.max_texture_dim, 999);
+    assert_eq!(config.max_texture_size, 999);
     assert!(warnings.is_empty(), "{warnings:?}");
 }
 
@@ -72,8 +75,8 @@ fn defaults_when_nothing_is_set() {
     );
     assert!(!config.no_camera && !config.no_infer && !config.profile);
     assert_eq!(
-        config.max_texture_dim,
-        crate::settings::Settings::default().gpu.max_texture_dim
+        config.max_texture_size,
+        crate::settings::Settings::default().render.max_texture_size
     );
     assert!(warnings.is_empty(), "{warnings:?}");
 }
@@ -238,19 +241,19 @@ fn flag_vars_are_presence_only() {
 
 #[test]
 fn texture_cap_rejects_zero_and_accepts_positive_values() {
-    let (config, warnings) = parse(&[("gpu.max_texture_dim", "0")]);
+    let (config, warnings) = parse(&[("render.max_texture_size", "0")]);
     assert_eq!(
-        config.max_texture_dim,
-        crate::settings::Settings::default().gpu.max_texture_dim
+        config.max_texture_size,
+        crate::settings::Settings::default().render.max_texture_size
     );
     assert_eq!(warnings.len(), 1);
-    assert!(warnings[0].contains("gpu.max_texture_dim"));
+    assert!(warnings[0].contains("render.max_texture_size"));
     assert!(warnings[0].contains("at least 1"));
 
     for cap in [1, 1024] {
         let raw = cap.to_string();
-        let (config, warnings) = parse(&[("gpu.max_texture_dim", &raw)]);
-        assert_eq!(config.max_texture_dim, cap);
+        let (config, warnings) = parse(&[("render.max_texture_size", &raw)]);
+        assert_eq!(config.max_texture_size, cap);
         assert!(warnings.is_empty(), "{warnings:?}");
     }
 }

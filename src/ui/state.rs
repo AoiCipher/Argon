@@ -215,6 +215,8 @@ pub struct AppSnapshot {
     pub low_fps_threshold: String,
     pub texture_options: Vec<String>,
     pub texture_selected: Option<usize>,
+    pub texture_applying: bool,
+    pub texture_error: Option<String>,
     pub debug: bool,
     pub settings_path: String,
     pub assets_root: String,

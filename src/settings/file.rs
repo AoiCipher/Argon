@@ -125,7 +125,7 @@ pub(super) fn patch_text(
         if remove_keys.contains(&key.as_str()) {
             if out
                 .last()
-                .is_some_and(|previous| previous.trim_start().starts_with("# Setting for "))
+                .is_some_and(|previous| previous.trim_start().starts_with('#'))
             {
                 out.pop();
             }

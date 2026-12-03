@@ -26,7 +26,7 @@ pub(crate) fn render(
     let dpi = value(args, "--dpi").unwrap_or("1").parse::<f32>()?;
     let texture_cap = match value(args, "--texture-cap") {
         Some(raw) => raw.parse::<u32>()?,
-        None => settings.gpu.max_texture_dim,
+        None => settings.render.max_texture_size,
     };
     let out = value(args, "--out").unwrap_or("logs/headless-frame.png");
     let model = model_path.ok_or_else(|| std::io::Error::other("--headless needs a model"))?;
@@ -57,8 +57,9 @@ pub(crate) fn render(
     let mut scene = ModelScene::new(&ctx, format, model, texture_cap, settings)?;
     scene.set_view(crate::view::clamp_zoom(zoom), (0.0, 0.0));
     scene.set_render_config(
-        settings.render.max_render_height,
-        settings.render.resize_debounce_ms,
+        settings.render.max_texture_size,
+        // One frame: apply the target now instead of waiting for the zoom debounce.
+        0,
         settings.render.anisotropy,
         dpi,
     );

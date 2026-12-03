@@ -53,38 +53,41 @@ pub fn reset() -> (f32, (f32, f32)) {
     (DEFAULT_ZOOM, (0.0, 0.0))
 }
 
-/// Render target size: window physical size * zoom, capped by max render height, stepped.
-/// DPI is already included in physical window dimensions.
+/// Render target size: window physical size * zoom, capped by the configured
+/// texture-size limit. DPI is already included in physical window dimensions.
 pub fn target_render_size(
     window_w: u32,
     window_h: u32,
     zoom: f32,
-    max_render_height: u32,
+    max_texture_size: u32,
 ) -> (u32, u32) {
     let window_w = window_w.max(1);
     let window_h = window_h.max(1);
-    let zoom = if zoom.is_finite() && zoom >= 1.0 {
+    let cap = max_texture_size.max(1);
+    let zoom = if zoom.is_finite() && zoom > 1.0 {
         zoom
     } else {
         1.0
     };
-    if zoom <= 1.0 {
-        return (window_w, window_h);
-    }
-    let max_h = max_render_height.max(window_h);
-    let raw_h = ((window_h as f32) * zoom).round().max(window_h as f32);
-    let capped_h = raw_h.min(max_h as f32);
     let aspect = window_w as f32 / window_h as f32;
-    let mut h = step_size(capped_h.round().max(1.0) as u32, 256).max(1);
-    if h > max_h {
-        h = (max_h / 256) * 256;
+    let (mut w, mut h) = if zoom <= 1.0 {
+        // At 1x the surface itself is the target; do not allocate a copy.
+        (window_w, window_h)
+    } else {
+        let h = step_size(((window_h as f32) * zoom).round() as u32, 256);
+        let w = step_size(((h as f32) * aspect).round() as u32, 256);
+        (w, h)
+    };
+    if w > cap || h > cap {
+        if w >= h {
+            w = cap;
+            h = ((cap as f32) / aspect).round().max(1.0) as u32;
+        } else {
+            h = cap;
+            w = ((cap as f32) * aspect).round().max(1.0) as u32;
+        }
     }
-    h = h.max(window_h);
-    let mut w = step_size(((h as f32) * aspect).round().max(1.0) as u32, 256).max(1);
-    if w < window_w {
-        w = window_w;
-    }
-    (w, h)
+    (w.max(1), h.max(1))
 }
 
 fn step_size(value: u32, step: u32) -> u32 {

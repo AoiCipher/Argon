@@ -21,10 +21,35 @@ fn model_folder_opens_the_character_directory() {
 fn texture_presets_cover_low_to_maximum() {
     assert_eq!(
         TEXTURE_PRESETS.map(|(size, _)| size),
-        [1024, 2048, 4096, 8192]
+        [1024, 2048, 2560, 4096, 8192]
     );
     assert!(TEXTURE_PRESETS[0].1.starts_with("Low"));
-    assert!(TEXTURE_PRESETS[3].1.starts_with("Maximum"));
+    assert!(TEXTURE_PRESETS[4].1.starts_with("Maximum"));
+}
+
+#[test]
+fn texture_presets_stay_within_the_device_limit() {
+    let sizes = |limit| {
+        texture_presets(limit)
+            .into_iter()
+            .map(|(size, _)| size)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(sizes(8192), [1024, 2048, 2560, 4096, 8192]);
+    assert_eq!(sizes(4096), [1024, 2048, 2560, 4096]);
+    assert_eq!(sizes(2048), [1024, 2048]);
+    assert_eq!(sizes(1024), [1024]);
+    assert_eq!(largest_texture_preset(4096), Some(4096));
+    assert_eq!(largest_texture_preset(512), None);
+}
+
+#[test]
+fn unsupported_texture_size_keeps_the_current_one() {
+    assert_eq!(
+        apply_texture_size(4096, 8192, 4096),
+        Err("This GPU supports up to 4096 px; keeping 4096 px.".into())
+    );
+    assert_eq!(apply_texture_size(4096, 2048, 4096), Ok(2048));
 }
 
 #[test]
