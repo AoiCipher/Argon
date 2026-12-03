@@ -586,11 +586,10 @@ fn failed_reload_keeps_the_previous_inference_running() {
     let generation = service.start(request()).unwrap();
     control.update(|state| state.permits += 2);
     wait(|| service.tracking().is_some());
+    let reload = service.reload();
+    control.update(|state| state.permits += 1);
     assert_eq!(
-        service
-            .reload()
-            .recv_timeout(Duration::from_secs(5))
-            .unwrap(),
+        reload.recv_timeout(Duration::from_secs(5)).unwrap(),
         Err("cannot load the new model".into())
     );
     control.update(|state| state.permits += 1);
@@ -601,6 +600,7 @@ fn failed_reload_keeps_the_previous_inference_running() {
     });
     assert_eq!(service.status().generation, generation);
     assert!(matches!(service.status().state, State::Running { .. }));
+    control.update(|state| state.permits += 1);
     assert!(service.shutdown());
 }
 

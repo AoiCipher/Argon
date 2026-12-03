@@ -17,8 +17,8 @@ use crate::cli;
 use crate::config::Config;
 use crate::model::effects::{EffectDebug, EffectModes};
 use crate::model::{
-    BlinkState, BreathState, Clock, ModelBundle, ParamHost, TrackingBinding, TrackingGate,
-    TrackingSample, TrackingStatus, drive_effects, find_model3,
+    BlinkState, Clock, ModelBundle, ParamHost, TrackingBinding, TrackingGate, TrackingSample,
+    TrackingStatus, drive_effects, find_model3,
 };
 use crate::ort::discovery;
 use crate::ort::face::layout::FaceLayout;
@@ -426,9 +426,7 @@ struct Hosts {
     effects: ParamHost,
     binding: TrackingBinding,
     plain_blink: BlinkState,
-    plain_breath: BreathState,
     effects_blink: BlinkState,
-    effects_breath: BreathState,
 }
 
 impl Hosts {
@@ -458,9 +456,7 @@ impl Hosts {
         Self {
             binding: TrackingBinding::new(bundle, plain.registry()),
             plain_blink: BlinkState::new(bundle, plain.registry()),
-            plain_breath: BreathState::new(bundle, plain.registry()),
             effects_blink: BlinkState::new(bundle, effects.registry()),
-            effects_breath: BreathState::new(bundle, effects.registry()),
             plain,
             effects,
         }
@@ -607,7 +603,6 @@ pub(crate) fn replay(
             &hosts.binding,
             &status,
             &mut hosts.plain_blink,
-            &mut hosts.plain_breath,
             &keys,
             0.0,
             mode_off,
@@ -618,7 +613,6 @@ pub(crate) fn replay(
             &hosts.binding,
             &status,
             &mut hosts.effects_blink,
-            &mut hosts.effects_breath,
             &keys,
             0.0,
             mode_auto,

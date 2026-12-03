@@ -97,7 +97,6 @@ pub enum UiAction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppSwitch {
     Blink,
-    Breath,
     ShowFps,
     LowFpsWarning,
 }
@@ -225,7 +224,6 @@ pub struct AppSnapshot {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AppSwitchState {
     pub blink: bool,
-    pub breath: bool,
     pub show_fps: bool,
     pub low_fps_warning: bool,
 }

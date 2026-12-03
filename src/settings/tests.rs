@@ -135,6 +135,9 @@ name = \"Webcam\"
 [renderer]
 # My own note
 show_fps = true
+
+[effects]
+auto_breath = \"always\"
 ";
     std::fs::write(dir.file(), original).unwrap();
     let (mut settings, found, warnings) = load(&dir.file());
@@ -149,6 +152,7 @@ show_fps = true
     assert!(text.contains("# My own note"), "{text}");
     assert!(!text.contains("hide_logo"), "{text}");
     assert!(!text.contains("[last_camera]"), "{text}");
+    assert!(!text.contains("auto_breath"), "{text}");
     assert!(!text.contains("camera_on"), "{text}");
     assert!(!text.contains("onnx_provider"), "{text}");
     assert!(text.contains("low_fps_threshold = 24"), "{text}");

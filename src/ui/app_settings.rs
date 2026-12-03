@@ -145,14 +145,6 @@ pub fn show(
             actions,
         );
         hint(ui, "Blinks at rest and when a blink is detected.");
-        toggle(
-            ui,
-            "Auto breath",
-            app.switches.breath,
-            AppSwitch::Breath,
-            actions,
-        );
-        hint(ui, "Adds a slow breathing motion.");
         setting(ui, "Blink detection", |ui| {
             if let Some(position) = dropdown(
                 ui,

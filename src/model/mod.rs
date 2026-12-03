@@ -5,7 +5,6 @@ use crate::cli;
 
 mod ayagami_host;
 mod blink;
-mod breath;
 mod bundle;
 mod defaults;
 pub(crate) mod effects;
@@ -18,7 +17,6 @@ mod texture;
 mod tracking;
 
 pub(crate) use blink::BlinkState;
-pub(crate) use breath::BreathState;
 pub(crate) use pipeline::drive_effects;
 pub use scene::ModelScene;
 pub(crate) use scene::toggle_expression;

@@ -16,7 +16,6 @@ use wgpu::util::DeviceExt;
 
 use super::ayagami_host::ParamHost;
 use super::blink::BlinkState;
-use super::breath::BreathState;
 use super::bundle::ModelBundle;
 use super::effects::{EffectDebug, EffectModes};
 use super::physics::PhysicsBridge;
@@ -108,7 +107,6 @@ pub struct ModelScene {
     motion_trace: Trace,
     param_trace: Trace,
     blink: BlinkState,
-    breath: BreathState,
     effect_modes: EffectModes,
     effect_debug: EffectDebug,
     physics: Option<PhysicsBridge>,
@@ -325,17 +323,6 @@ impl ModelScene {
             targets.join(",")
         );
 
-        let breath = BreathState::new(&bundle, host.registry());
-        let breath_ids: Vec<&str> = breath
-            .channels()
-            .filter_map(|uid| host.registry().get(uid).map(|meta| meta.id.as_str()))
-            .collect();
-        crate::diag!(
-            "breath: channels kept={} ids={}",
-            breath.kept_count(),
-            breath_ids.join(",")
-        );
-
         let physics = PhysicsBridge::new(&model, host.registry(), &bundle, &host);
         if let Some(bridge) = &physics {
             crate::diag!(
@@ -419,7 +406,6 @@ impl ModelScene {
                 motion_trace: Trace::from_env(debug, "ARGON_MOTION_TRACE"),
                 param_trace: Trace::from_env(debug, "ARGON_PARAM_TRACE"),
                 blink,
-                breath,
                 effect_modes,
                 effect_debug: EffectDebug::default(),
                 physics,
@@ -546,7 +532,6 @@ impl ModelScene {
             &self.binding,
             &tracking,
             &mut self.blink,
-            &mut self.breath,
             &self.active_keys,
             dt,
             self.effect_modes,

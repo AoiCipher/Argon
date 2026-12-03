@@ -152,14 +152,12 @@ impl Default for RenderSettings {
 #[serde(default)]
 pub(crate) struct EffectSettings {
     pub auto_blink: String,
-    pub auto_breath: String,
 }
 
 impl Default for EffectSettings {
     fn default() -> Self {
         Self {
             auto_blink: "auto".into(),
-            auto_breath: "auto".into(),
         }
     }
 }
@@ -352,7 +350,6 @@ impl Settings {
             "render.resize_debounce_ms" => self.render.resize_debounce_ms.to_string(),
             "render.anisotropy" => self.render.anisotropy.to_string(),
             "effects.auto_blink" => self.effects.auto_blink.clone(),
-            "effects.auto_breath" => self.effects.auto_breath.clone(),
             "tracking.min_detection_confidence" => {
                 self.tracking.min_detection_confidence.to_string()
             }
@@ -673,6 +670,7 @@ fn missing_new_keys(path: &Path) -> bool {
                 || text.contains("camera_on")
                 || text.contains("onnx_provider")
                 || text.contains("hide_logo")
+                || text.contains("auto_breath")
                 || !text.contains("model =")
         }
         Err(_) => true,
@@ -788,6 +786,7 @@ const LEGACY_KEYS: &[&str] = &[
     "camera_on",
     "character.id",
     "character.landmarker_id",
+    "effects.auto_breath",
 ];
 const LEGACY_SECTIONS: &[&str] = &["last_camera"];
 
@@ -1146,10 +1145,6 @@ fn comments() -> Vec<(&'static str, &'static str)> {
             "# Automatic blinking: auto, on, or off.",
         ),
         (
-            "effects.auto_breath",
-            "# Automatic breathing: auto, on, or off.",
-        ),
-        (
             "tracking.min_detection_confidence",
             "# Minimum confidence before a face is accepted.",
         ),
@@ -1357,10 +1352,6 @@ fn updates(settings: &Settings) -> Vec<(&'static str, String)> {
         (
             "effects.auto_blink",
             string("", &settings.effects.auto_blink),
-        ),
-        (
-            "effects.auto_breath",
-            string("", &settings.effects.auto_breath),
         ),
         (
             "tracking.min_detection_confidence",

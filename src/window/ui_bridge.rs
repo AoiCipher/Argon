@@ -351,7 +351,6 @@ impl WindowManager {
             preset_selected: self.preset_position(),
             switches: AppSwitchState {
                 blink: settings.effects.auto_blink != "off",
-                breath: settings.effects.auto_breath != "off",
                 show_fps: settings.renderer.show_fps,
                 low_fps_warning: settings.renderer.low_fps_warning,
             },
@@ -876,14 +875,6 @@ impl WindowManager {
                     match switch {
                         AppSwitch::Blink => {
                             settings.effects.auto_blink = if settings.effects.auto_blink == "off" {
-                                "auto".into()
-                            } else {
-                                "off".into()
-                            };
-                        }
-                        AppSwitch::Breath => {
-                            settings.effects.auto_breath = if settings.effects.auto_breath == "off"
-                            {
                                 "auto".into()
                             } else {
                                 "off".into()
