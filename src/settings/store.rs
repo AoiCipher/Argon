@@ -1127,7 +1127,7 @@ fn comments() -> Vec<(&'static str, &'static str)> {
         ),
         (
             "effects.auto_blink",
-            "# Automatic blinking: auto, on, or off.",
+            "# Automatic blinking: off, auto, or always.",
         ),
         (
             "effects.blink_duration_ms",
