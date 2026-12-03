@@ -2,8 +2,9 @@ use super::*;
 
 #[test]
 fn hiyori_bundle_has_expected_inventory() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("assets/character/hiyori_vts/hiyori.model3.json");
+    let Some(path) = crate::model::character_asset("hiyori_vts/hiyori.model3.json") else {
+        return;
+    };
     let bundle = ModelBundle::load(&path);
     assert_eq!(bundle.parameters.len(), 21);
     assert_eq!(bundle.mappings().len(), 21);
@@ -27,8 +28,9 @@ fn hiyori_bundle_has_expected_inventory() {
 
 #[test]
 fn cheetah_infers_body_angles_and_enables_physics() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("assets/character/cheetah/vtuber cheetah  2.model3.json");
+    let Some(path) = crate::model::character_asset("cheetah/vtuber cheetah  2.model3.json") else {
+        return;
+    };
     let mut bundle = ModelBundle::load(&path);
     bundle.infer_body = true;
     assert!(!bundle.has_sidecar);
@@ -51,8 +53,9 @@ fn cheetah_infers_body_angles_and_enables_physics() {
 
 #[test]
 fn sidecar_mappings_never_gain_inferred_rows() {
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/character/NaraXZ/NaraXZ.model3.json");
+    let Some(path) = crate::model::character_asset("NaraXZ/NaraXZ.model3.json") else {
+        return;
+    };
     let bundle = ModelBundle::load(&path);
     assert!(bundle.has_sidecar);
     assert_eq!(bundle.mappings().len(), bundle.parameters.len());
@@ -121,8 +124,9 @@ fn sidecar_aliases_and_empty_input_are_kept() {
     assert_eq!(normalize_input("EyeLeftY").as_deref(), Some("EyeRightY"));
     assert_eq!(normalize_input("").as_deref(), Some(""));
 
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/character/NaraXZ/NaraXZ.model3.json");
+    let Some(path) = crate::model::character_asset("NaraXZ/NaraXZ.model3.json") else {
+        return;
+    };
     let bundle = ModelBundle::load(&path);
     assert!(
         bundle

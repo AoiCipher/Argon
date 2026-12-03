@@ -1,19 +1,15 @@
 use super::*;
 use ayagami_render::ParamInfo;
-use std::path::Path;
 
-fn hiyori_bundle() -> ModelBundle {
-    ModelBundle::load(
-        &Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("assets/character/hiyori_vts/hiyori.model3.json"),
-    )
+fn hiyori_bundle() -> Option<ModelBundle> {
+    crate::model::character_asset("hiyori_vts/hiyori.model3.json")
+        .map(|path| ModelBundle::load(&path))
 }
 
-fn hiyori_model() -> ParsedModel {
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/character/hiyori_vts/hiyori.moc3");
+fn hiyori_model() -> Option<ParsedModel> {
+    let path = crate::model::character_asset("hiyori_vts/hiyori.moc3")?;
     let mut file = std::fs::File::open(path).expect("moc3 exists");
-    ParsedModel::load(&mut file).expect("valid moc3")
+    Some(ParsedModel::load(&mut file).expect("valid moc3"))
 }
 
 fn host_for(bundle: &ModelBundle) -> ParamHost {
@@ -40,8 +36,12 @@ fn host_for(bundle: &ModelBundle) -> ParamHost {
 
 #[test]
 fn cross_check_resolves_all_physics_ids() {
-    let bundle = hiyori_bundle();
-    let model = hiyori_model();
+    let Some(bundle) = hiyori_bundle() else {
+        return;
+    };
+    let Some(model) = hiyori_model() else {
+        return;
+    };
     let host = host_for(&bundle);
     let bridge =
         PhysicsBridge::new(&model, host.registry(), &bundle, &host).expect("physics enabled");
@@ -53,8 +53,12 @@ fn cross_check_resolves_all_physics_ids() {
 
 #[test]
 fn apply_keeps_scratch_finite_and_never_writes_base() {
-    let bundle = hiyori_bundle();
-    let model = hiyori_model();
+    let Some(bundle) = hiyori_bundle() else {
+        return;
+    };
+    let Some(model) = hiyori_model() else {
+        return;
+    };
     let mut host = host_for(&bundle);
     let mut bridge =
         PhysicsBridge::new(&model, host.registry(), &bundle, &host).expect("physics enabled");

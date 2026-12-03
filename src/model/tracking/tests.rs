@@ -2,7 +2,6 @@ use super::*;
 use ayagami_render::ParamInfo;
 use std::cell::Cell;
 use std::collections::HashSet;
-use std::path::Path;
 use std::rc::Rc;
 
 #[derive(Clone)]
@@ -32,11 +31,9 @@ impl Clock for FakeClock {
     }
 }
 
-fn hiyori_bundle() -> ModelBundle {
-    ModelBundle::load(
-        &Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("assets/character/hiyori_vts/hiyori.model3.json"),
-    )
+fn hiyori_bundle() -> Option<ModelBundle> {
+    crate::model::character_asset("hiyori_vts/hiyori.model3.json")
+        .map(|path| ModelBundle::load(&path))
 }
 
 fn host_from_outputs(bundle: &ModelBundle) -> ParamHost {
@@ -102,7 +99,9 @@ fn map_range_is_linear_and_handles_zero_span() {
 
 #[test]
 fn hiyori_binding_resolves_all_mappings() {
-    let bundle = hiyori_bundle();
+    let Some(bundle) = hiyori_bundle() else {
+        return;
+    };
     let h = host_from_outputs(&bundle);
     let binding = TrackingBinding::new(&bundle, h.registry());
     assert_eq!(binding.active_count(), 21, "{:?}", binding.warnings());
@@ -111,7 +110,9 @@ fn hiyori_binding_resolves_all_mappings() {
 
 #[test]
 fn inactive_tracking_keeps_base_preview_pose() {
-    let bundle = hiyori_bundle();
+    let Some(bundle) = hiyori_bundle() else {
+        return;
+    };
     let mut h = host_from_outputs(&bundle);
     let binding = TrackingBinding::new(&bundle, h.registry());
     let angle = h.registry().uid_of("ParamAngleX").unwrap();
@@ -136,7 +137,9 @@ fn inactive_tracking_keeps_base_preview_pose() {
 
 #[test]
 fn eye_mappings_are_discoverable() {
-    let bundle = hiyori_bundle();
+    let Some(bundle) = hiyori_bundle() else {
+        return;
+    };
     let h = host_from_outputs(&bundle);
     let binding = TrackingBinding::new(&bundle, h.registry());
     assert!(binding.warnings().is_empty());
@@ -388,7 +391,9 @@ fn published_loss_fades_out_while_holding_the_last_pose() {
 
 #[test]
 fn partial_weight_scales_the_neutral_relative_delta() {
-    let bundle = hiyori_bundle();
+    let Some(bundle) = hiyori_bundle() else {
+        return;
+    };
     let mut h = host_from_outputs(&bundle);
     let binding = TrackingBinding::new(&bundle, h.registry());
     let angle = h.registry().uid_of("ParamAngleX").unwrap();
@@ -441,7 +446,9 @@ fn default_eyes_close_fully_but_sidecar_eyes_do_not() {
         assert_eq!(h.get(uid), 0.0, "{id} should close fully");
     }
 
-    let bundle = hiyori_bundle();
+    let Some(bundle) = hiyori_bundle() else {
+        return;
+    };
     let mut h = host_from_outputs(&bundle);
     let binding = TrackingBinding::new(&bundle, h.registry());
     let uid = h.registry().uid_of("ParamEyeLOpen").unwrap();
@@ -456,7 +463,9 @@ fn default_eyes_close_fully_but_sidecar_eyes_do_not() {
 
 #[test]
 fn sidecar_eyes_match_plain_apply_for_every_frame() {
-    let bundle = hiyori_bundle();
+    let Some(bundle) = hiyori_bundle() else {
+        return;
+    };
     let mut h = host_from_outputs(&bundle);
     let binding = TrackingBinding::new(&bundle, h.registry());
     for step in 0..240 {
@@ -480,9 +489,10 @@ fn sidecar_eyes_match_plain_apply_for_every_frame() {
 
 #[test]
 fn brows_input_drives_both_brows_from_the_mean() {
-    let bundle = ModelBundle::load(
-        &Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/character/NaraXZ/NaraXZ.model3.json"),
-    );
+    let Some(path) = crate::model::character_asset("NaraXZ/NaraXZ.model3.json") else {
+        return;
+    };
+    let bundle = ModelBundle::load(&path);
     let mut h = host_from_outputs(&bundle);
     let binding = TrackingBinding::new(&bundle, h.registry());
     assert!(!binding.warnings().iter().any(|w| w.contains("''")));

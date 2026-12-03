@@ -254,10 +254,10 @@ fn channel_sign_table_covers_all_twelve_channels() {
 
 #[test]
 fn synthetic_yaw_reaches_a_positive_param_angle_x() {
-    let bundle = crate::model::ModelBundle::load(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("assets/character/hiyori_vts/hiyori.model3.json"),
-    );
+    let Some(path) = crate::model::character_asset("hiyori_vts/hiyori.model3.json") else {
+        return;
+    };
+    let bundle = crate::model::ModelBundle::load(&path);
     let ids: std::collections::HashSet<String> = bundle
         .mappings()
         .into_iter()

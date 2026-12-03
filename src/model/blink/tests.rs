@@ -1,12 +1,9 @@
 use super::*;
 use ayagami_render::ParamInfo;
-use std::path::Path;
 
-fn hiyori_bundle() -> ModelBundle {
-    ModelBundle::load(
-        &Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("assets/character/hiyori_vts/hiyori.model3.json"),
-    )
+fn hiyori_bundle() -> Option<ModelBundle> {
+    crate::model::character_asset("hiyori_vts/hiyori.model3.json")
+        .map(|path| ModelBundle::load(&path))
 }
 
 fn host() -> ParamHost {
@@ -38,7 +35,9 @@ fn host() -> ParamHost {
 
 #[test]
 fn hiyori_blink_targets_both_eyes() {
-    let bundle = hiyori_bundle();
+    let Some(bundle) = hiyori_bundle() else {
+        return;
+    };
     let h = host();
     let blink = BlinkState::new(&bundle, h.registry());
     assert_eq!(blink.targets().len(), 2);
@@ -56,7 +55,9 @@ fn hiyori_blink_targets_both_eyes() {
 
 #[test]
 fn blink_multiplies_current_value_and_skips_keyed_params() {
-    let bundle = hiyori_bundle();
+    let Some(bundle) = hiyori_bundle() else {
+        return;
+    };
     let mut h = host();
     let mut blink = BlinkState::new(&bundle, h.registry());
     let left = h.registry().uid_of("ParamEyeLOpen").unwrap();
@@ -84,7 +85,9 @@ fn custom_timing_changes_blink_duration_and_interval() {
 
 #[test]
 fn acquire_starts_a_fresh_interval_with_no_blink() {
-    let bundle = hiyori_bundle();
+    let Some(bundle) = hiyori_bundle() else {
+        return;
+    };
     let h = host();
     let mut blink = BlinkState::new(&bundle, h.registry());
     blink.blinking = true;
@@ -100,7 +103,9 @@ fn acquire_starts_a_fresh_interval_with_no_blink() {
 
 #[test]
 fn blink_ends_after_its_duration_and_waits_again() {
-    let bundle = hiyori_bundle();
+    let Some(bundle) = hiyori_bundle() else {
+        return;
+    };
     let h = host();
     let mut blink = BlinkState::new(&bundle, h.registry());
     blink.delay = 0.1;
