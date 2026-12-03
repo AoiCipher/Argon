@@ -21,7 +21,7 @@ Works:
 - Blink and sway hair and accessories with Ayagami physics while the model is shown.
 - Print a GPU list from the terminal.
 - Inspect a model's parameter inventory from the terminal with `--inspect-model`.
-- Print the full model inventory (expressions, pose, parameters, blink and breath targets, tracking, physics) at startup when `debug = true`.
+- Print the full model inventory (expressions, pose, parameters, blink targets, tracking, physics) at startup when `debug = true`.
 
 Not yet:
 
@@ -108,8 +108,7 @@ Argon owns the parameter values. It keeps a persistent `base` pose and rebuilds 
 
 1. Face tracking writes the twelve contract inputs: brow Y (left, right), eye open (left, right), pupil X/Y (right), head angle X/Y/Z, mouth open, mouth smile and mouth X. Each input is scaled and offset using the sidecar mapping for that parameter. An input the sidecar does not describe is ignored with a warning. When tracking is inactive, a small fixed head turn keeps the preview pose visible.
 2. Blink multiplies the current eye-open values, so it works even when a motion or mapping has raised them above one.
-3. Breathing oscillates the `ParamBreath` parameter.
-4. Ayagami physics sways the hair and accessories, using its compatibility preset.
+3. Ayagami physics sways the hair and accessories, using its compatibility preset.
 
 Blink skips any parameter an active animation is keying, so it does not fight a motion. No animations are played in this build, so in practice nothing is skipped yet. VTube's physics strength, wind and dragging multipliers are read and printed but are not applied. Animations and expressions are planned for later.
 

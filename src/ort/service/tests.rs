@@ -42,6 +42,11 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_shutdown_wait(Duration::from_secs(5))
+    }
+
+    /// A short wait is only for the test that asserts shutdown stays bounded.
+    fn with_shutdown_wait(shutdown_wait: Duration) -> Self {
         let control = Control::default();
         let owner_control = control.clone();
         let notifications = Arc::new(AtomicUsize::new(0));
@@ -57,7 +62,7 @@ impl Fixture {
                 }
             },
             Duration::from_millis(20),
-            Duration::from_millis(30),
+            shutdown_wait,
         );
         Self {
             service,
@@ -89,8 +94,45 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        self.control.update(|state| state.permits += 100);
-        assert!(self.service.shutdown(), "test owner did not exit");
+        assert!(
+            shutdown_answered(&self.service, &self.control),
+            "test owner did not exit"
+        );
+    }
+}
+
+/// The owner only reads commands between frames, and a frame needs a permit.
+/// Keep feeding permits until it answers, or a command queued while the owner
+/// waits can starve and the shutdown/reload times out.
+fn shutdown_answered(service: &CameraService, control: &Control) -> bool {
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop = done.clone();
+    let feeder_control = control.clone();
+    let feeder = std::thread::spawn(move || {
+        while !stop.load(Ordering::Relaxed) {
+            feeder_control.update(|state| state.permits += 10);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    });
+    let exited = service.shutdown();
+    done.store(true, Ordering::Relaxed);
+    let _ = feeder.join();
+    exited
+}
+
+/// Same starvation rule as shutdown: a reload queued while the owner waits for
+/// a permit needs permits to be delivered before it can answer.
+fn reload_answered(service: &CameraService, control: &Control) -> Result<(), String> {
+    let reply = service.reload();
+    loop {
+        control.update(|state| state.permits += 1);
+        match reply.recv_timeout(Duration::from_millis(50)) {
+            Ok(result) => return result,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                panic!("reload reply channel closed")
+            }
+        }
     }
 }
 
@@ -332,7 +374,7 @@ fn inference_setup_failure_releases_open_camera() {
 
 #[test]
 fn blocked_read_reports_not_responding_and_shutdown_is_bounded() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_shutdown_wait(Duration::from_millis(30));
     fixture.start();
     fixture.control.wait(|state| state.reads == 1);
     {
@@ -520,8 +562,7 @@ fn no_face_publishes_an_inactive_frame() {
     let tracking = tracking(&service);
     assert!(!tracking.frame.active);
     assert!(tracking.landmarks.is_none());
-    control.update(|state| state.permits += 1);
-    assert!(service.shutdown());
+    assert!(shutdown_answered(&service, &control));
 }
 
 #[test]
@@ -541,9 +582,7 @@ fn reload_replaces_inference_without_reopening_the_camera() {
     let generation = service.start(request()).unwrap();
     control.update(|state| state.permits += 2);
     wait(|| service.tracking().is_some());
-    let reload = service.reload();
-    control.update(|state| state.permits += 1);
-    assert_eq!(reload.recv_timeout(Duration::from_secs(5)).unwrap(), Ok(()));
+    assert_eq!(reload_answered(&service, &control), Ok(()));
     assert_eq!(service.status().generation, generation);
     assert!(matches!(service.status().state, State::Running { .. }));
     control.update(|state| state.permits += 1);
@@ -552,14 +591,7 @@ fn reload_replaces_inference_without_reopening_the_camera() {
             .tracking()
             .is_some_and(|tracking| tracking.sequence > 1)
     });
-    control.update(|state| state.permits += 1);
-    assert_eq!(
-        service
-            .reload()
-            .recv_timeout(Duration::from_secs(5))
-            .unwrap(),
-        Ok(())
-    );
+    assert_eq!(reload_answered(&service, &control), Ok(()));
     control.update(|state| state.permits += 1);
     let state = control.0.0.lock().unwrap();
     assert_eq!((state.opens, state.closes), (1, 0));
@@ -586,10 +618,8 @@ fn failed_reload_keeps_the_previous_inference_running() {
     let generation = service.start(request()).unwrap();
     control.update(|state| state.permits += 2);
     wait(|| service.tracking().is_some());
-    let reload = service.reload();
-    control.update(|state| state.permits += 1);
     assert_eq!(
-        reload.recv_timeout(Duration::from_secs(5)).unwrap(),
+        reload_answered(&service, &control),
         Err("cannot load the new model".into())
     );
     control.update(|state| state.permits += 1);
@@ -600,8 +630,7 @@ fn failed_reload_keeps_the_previous_inference_running() {
     });
     assert_eq!(service.status().generation, generation);
     assert!(matches!(service.status().state, State::Running { .. }));
-    control.update(|state| state.permits += 1);
-    assert!(service.shutdown());
+    assert!(shutdown_answered(&service, &control));
 }
 
 // Ignored hardware test helpers. These env vars are test-only knobs for the
