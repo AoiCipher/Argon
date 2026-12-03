@@ -1,4 +1,6 @@
-use super::inventory::{GpuInfo, VENDOR_NVIDIA, is_integrated, matching_device_type};
+#[cfg(target_os = "windows")]
+use super::inventory::matching_device_type;
+use super::inventory::{GpuInfo, VENDOR_NVIDIA, is_integrated};
 
 /// Enumerate what is really installed.
 #[cfg(target_os = "windows")]

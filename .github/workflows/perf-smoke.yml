@@ -1,4 +1,4 @@
-# Cross-platform baseline smoke (CPU / RAM / threads on all three OSes).
+# Cross-platform baseline smoke (CPU / RAM / threads on Linux and macOS).
 # workflow_dispatch only: NOT part of normal CI.
 name: perf-smoke
 
