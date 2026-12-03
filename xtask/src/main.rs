@@ -1026,34 +1026,17 @@ fn engine_type(instance: &str) -> Option<&str> {
 
 #[cfg(target_os = "linux")]
 fn gpu_linux(pid: u32, state: &mut GpuState) -> GpuSample {
-    // Preference order: NVIDIA pmon → per-process DRM fdinfo → system-wide sysfs.
-    if nvidia_smi_present() {
-        if let Some(sample) = nvidia_pmon(pid, state) {
-            if sample.util.is_some() || sample.vram.is_some() {
-                return sample;
-            }
-        }
-    }
+    // Per-process DRM fdinfo, then system-wide sysfs. NVIDIA pmon is not
+    // parsed: fdinfo covers the same GPUs on current kernels.
     let fallback = gpu_drm_or_sysfs(pid, state);
     if fallback.util.is_some() || fallback.vram.is_some() {
         return fallback;
     }
     mark_na(
         state,
-        "no nvidia-smi; kernel provides no drm fdinfo stats for this pid; no sysfs gpu_busy_percent",
+        "kernel provides no drm fdinfo stats for this pid; no sysfs gpu_busy_percent",
     );
     GpuSample::empty()
-}
-
-#[cfg(target_os = "linux")]
-fn nvidia_smi_present() -> bool {
-    std::env::var("PATH")
-        .map(|p| {
-            std::env::split_paths(&p)
-                .map(|d| d.join("nvidia-smi"))
-                .any(|p| p.is_file())
-        })
-        .unwrap_or(false)
 }
 
 #[cfg(target_os = "linux")]
@@ -1069,10 +1052,13 @@ fn drm_fdinfo(pid: u32) -> Option<(BTreeMap<String, u64>, BTreeMap<String, f64>)
             if let Some(rest) = line.strip_prefix("drm-engine-") {
                 if let Some((name, val)) = rest.split_once(':') {
                     if let Some(ns) = val
+                        .trim()
                         .split_whitespace()
                         .next()
                         .and_then(|v| v.parse::<u64>().ok())
                     {
+                        // Same engine can be tracked by several fds; take the max
+                        // (each fd counts independently - summing would double).
                         engines
                             .entry(name.trim().into())
                             .and_modify(|e| *e = (*e).max(ns))
@@ -1082,10 +1068,12 @@ fn drm_fdinfo(pid: u32) -> Option<(BTreeMap<String, u64>, BTreeMap<String, f64>)
             } else if let Some(rest) = line.strip_prefix("drm-memory-") {
                 if let Some((name, val)) = rest.split_once(':') {
                     if let Some(kib) = val
+                        .trim()
                         .split_whitespace()
                         .next()
                         .and_then(|v| v.parse::<f64>().ok())
                     {
+                        // Kernel documents drm-memory-* in KiB.
                         mems.entry(name.trim().into())
                             .and_modify(|e| *e = e.max(kib))
                             .or_insert(kib);
@@ -1149,56 +1137,6 @@ fn gpu_drm_or_sysfs(pid: u32, state: &mut GpuState) -> GpuSample {
             }
         }
         None => GpuSample::empty(),
-    }
-}
-
-#[cfg(target_os = "linux")]
-fn drm_fdinfo(pid: u32) -> Option<(BTreeMap<String, u64>, BTreeMap<String, f64>)> {
-    let dir = std::fs::read_dir(format!("/proc/{pid}/fdinfo")).ok()?;
-    let mut engines: BTreeMap<String, u64> = BTreeMap::new();
-    let mut mems: BTreeMap<String, f64> = BTreeMap::new();
-    for fd in dir.flatten() {
-        let Ok(text) = std::fs::read_to_string(fd.path()) else {
-            continue;
-        };
-        for line in text.lines() {
-            if let Some(rest) = line.strip_prefix("drm-engine-") {
-                if let Some((name, val)) = rest.split_once(':') {
-                    if let Some(ns) = val
-                        .trim()
-                        .split_whitespace()
-                        .next()
-                        .and_then(|v| v.parse::<u64>().ok())
-                    {
-                        // Same engine can be tracked by several fds; take the max
-                        // (each fd counts independently - summing would double).
-                        engines
-                            .entry(name.trim().into())
-                            .and_modify(|e| *e = (*e).max(ns))
-                            .or_insert(ns);
-                    }
-                }
-            } else if let Some(rest) = line.strip_prefix("drm-memory-") {
-                if let Some((name, val)) = rest.split_once(':') {
-                    if let Some(kib) = val
-                        .trim()
-                        .split_whitespace()
-                        .next()
-                        .and_then(|v| v.parse::<f64>().ok())
-                    {
-                        // Kernel documents drm-memory-* in KiB.
-                        mems.entry(name.trim().into())
-                            .and_modify(|e| *e = e.max(kib))
-                            .or_insert(kib);
-                    }
-                }
-            }
-        }
-    }
-    if engines.is_empty() {
-        None
-    } else {
-        Some((engines, mems))
     }
 }
 

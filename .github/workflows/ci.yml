@@ -55,9 +55,9 @@ jobs:
           ! grep -nE 'ayagami.*path[[:space:]]*=' Cargo.toml
       - run: cargo fmt --check
 
-  clippy:
+  check:
     needs: select-platforms
-    name: clippy (${{ matrix.os }})
+    name: clippy + test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -68,7 +68,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: rust-${{ runner.os }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}-clippy
+          shared-key: rust-${{ runner.os }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}
 
       - name: Install Linux build dependencies (X11/Wayland dev headers for winit)
         if: matrix.os == 'ubuntu-24.04'
@@ -78,35 +78,11 @@ jobs:
             libx11-dev libxcursor-dev libxinerama-dev libxi-dev libxrandr-dev \
             libxkbcommon-dev libwayland-dev
 
+      # Both commands use the same profile so the second reuses the first's
+      # compiled artifacts instead of rebuilding every dependency.
       # Ayagami is an external read-only dependency: its code is not ours to
       # fix, so clippy must not fail the build on its warnings (--no-deps).
-      - run: cargo clippy --workspace --all-targets --no-deps --locked -- -D warnings
-
-  test:
-    needs: select-platforms
-    name: test (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ${{ fromJSON(needs.select-platforms.outputs.os) }}
-    runs-on: ${{ matrix.os }}
-    steps:
-      # actions/checkout v7.0.1
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: rust-${{ runner.os }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}-test
-
-      - name: Install Linux build dependencies (X11/Wayland dev headers for winit)
-        if: matrix.os == 'ubuntu-24.04'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libx11-dev libxcursor-dev libxinerama-dev libxi-dev libxrandr-dev \
-            libxkbcommon-dev libwayland-dev
-
-      # The ci profile keeps dependency opt-level at 0: the app only needs
-      # optimized deps for interactive runs, and CI pays for that in build time.
+      - run: cargo clippy --workspace --all-targets --no-deps --locked --profile ci -- -D warnings
       - run: cargo test --locked --profile ci
 
   release-build:
@@ -122,7 +98,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: rust-${{ runner.os }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}-release
+          shared-key: rust-${{ runner.os }}-${{ env.MACOSX_DEPLOYMENT_TARGET }}
 
       - name: Install Linux build dependencies
         if: matrix.os == 'ubuntu-24.04'
@@ -132,4 +108,10 @@ jobs:
             libx11-dev libxcursor-dev libxinerama-dev libxi-dev libxrandr-dev \
             libxkbcommon-dev libwayland-dev
 
-      - run: cargo build --release --locked
+      # CI only proves the optimized build compiles. LTO and single-codegen-unit
+      # are what the release workflow ships; they triple the build time and are
+      # validated there, not on every pull request.
+      - run: |
+          cargo build --release --locked \
+            --config 'profile.release.lto=false' \
+            --config 'profile.release.codegen-units=16'

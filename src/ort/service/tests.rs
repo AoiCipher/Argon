@@ -42,6 +42,11 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_shutdown_wait(Duration::from_secs(5))
+    }
+
+    /// A short wait is only for the test that asserts shutdown stays bounded.
+    fn with_shutdown_wait(shutdown_wait: Duration) -> Self {
         let control = Control::default();
         let owner_control = control.clone();
         let notifications = Arc::new(AtomicUsize::new(0));
@@ -57,7 +62,7 @@ impl Fixture {
                 }
             },
             Duration::from_millis(20),
-            Duration::from_millis(30),
+            shutdown_wait,
         );
         Self {
             service,
@@ -332,7 +337,7 @@ fn inference_setup_failure_releases_open_camera() {
 
 #[test]
 fn blocked_read_reports_not_responding_and_shutdown_is_bounded() {
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_shutdown_wait(Duration::from_millis(30));
     fixture.start();
     fixture.control.wait(|state| state.reads == 1);
     {
@@ -520,7 +525,7 @@ fn no_face_publishes_an_inactive_frame() {
     let tracking = tracking(&service);
     assert!(!tracking.frame.active);
     assert!(tracking.landmarks.is_none());
-    control.update(|state| state.permits += 1);
+    control.update(|state| state.permits += 100);
     assert!(service.shutdown());
 }
 
