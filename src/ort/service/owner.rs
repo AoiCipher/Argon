@@ -71,9 +71,8 @@ pub(super) fn run_owner(
                 Command::Reload { reply } => {
                     // Rebuild inference in place: the camera stream keeps running
                     // and a failed setup leaves the previous model loaded.
-                    let Some((generation, device, format)) = active
-                        .as_ref()
-                        .map(|(generation, device, format)| {
+                    let Some((generation, device, format)) =
+                        active.as_ref().map(|(generation, device, format)| {
                             (*generation, device.clone(), format.clone())
                         })
                     else {

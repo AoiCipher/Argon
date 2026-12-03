@@ -15,8 +15,7 @@ use crate::renderer::{BACKGROUND_COLOR, GpuContext};
 use wgpu::util::DeviceExt;
 
 use super::ayagami_host::ParamHost;
-use super::blink::BlinkState;
-use super::breath::BreathState;
+use super::blink::{BlinkState, BlinkTiming};
 use super::bundle::ModelBundle;
 use super::effects::{EffectDebug, EffectModes};
 use super::physics::PhysicsBridge;
@@ -108,14 +107,9 @@ pub struct ModelScene {
     motion_trace: Trace,
     param_trace: Trace,
     blink: BlinkState,
-    breath: BreathState,
     effect_modes: EffectModes,
     effect_debug: EffectDebug,
     physics: Option<PhysicsBridge>,
-    /// Debug-only synthetic tracking; off in normal use.
-    debug_tracking: bool,
-    debug_sequence: u64,
-    tracking_phase: f32,
     /// Parameters currently keyed by an active expression; effects skip these.
     active_keys: HashSet<u32>,
     expressions: BTreeMap<String, Vec<(u32, f32, String)>>,
@@ -313,7 +307,12 @@ impl ModelScene {
             binding.dump(host.registry());
         }
 
-        let blink = BlinkState::new(&bundle, host.registry());
+        let mut blink = BlinkState::new(&bundle, host.registry());
+        blink.set_timing(BlinkTiming::from_millis(
+            settings.effects.blink_duration_ms,
+            settings.effects.blink_interval_min_ms,
+            settings.effects.blink_interval_max_ms,
+        ));
         let targets: Vec<&str> = blink
             .targets()
             .iter()
@@ -323,17 +322,6 @@ impl ModelScene {
             "blink: targets={} ids={}",
             blink.targets().len(),
             targets.join(",")
-        );
-
-        let breath = BreathState::new(&bundle, host.registry());
-        let breath_ids: Vec<&str> = breath
-            .channels()
-            .filter_map(|uid| host.registry().get(uid).map(|meta| meta.id.as_str()))
-            .collect();
-        crate::diag!(
-            "breath: channels kept={} ids={}",
-            breath.kept_count(),
-            breath_ids.join(",")
         );
 
         let physics = PhysicsBridge::new(&model, host.registry(), &bundle, &host);
@@ -419,13 +407,9 @@ impl ModelScene {
                 motion_trace: Trace::from_env(debug, "ARGON_MOTION_TRACE"),
                 param_trace: Trace::from_env(debug, "ARGON_PARAM_TRACE"),
                 blink,
-                breath,
                 effect_modes,
                 effect_debug: EffectDebug::default(),
                 physics,
-                debug_tracking: false,
-                debug_sequence: 0,
-                tracking_phase: 0.0,
                 active_keys: HashSet::new(),
                 expressions,
                 active_expressions: Vec::new(),
@@ -467,21 +451,6 @@ impl ModelScene {
                 * glam::f32::Affine2::from_scale(glam::f32::vec2(self.view_zoom, self.view_zoom))
                 * base_transform;
 
-        if self.debug_tracking {
-            self.tracking_phase += dt;
-            self.debug_sequence += 1;
-            self.tracking.set(Some(TrackingSample {
-                frame: TrackingFrame::debug(self.tracking_phase),
-                timestamp: Instant::now(),
-                sequence: self.debug_sequence,
-                solve_us: 0,
-                solved: true,
-                raw: [0.0; 12],
-                filtered: TrackingFrame::debug(self.tracking_phase).values(),
-                eye_ratio: 0.56,
-                gate_stats: Default::default(),
-            }));
-        }
         let tracking = self.tracking.step(dt);
         if self.tracking_metrics {
             self.metrics_elapsed += dt;
@@ -546,7 +515,6 @@ impl ModelScene {
             &self.binding,
             &tracking,
             &mut self.blink,
-            &mut self.breath,
             &self.active_keys,
             dt,
             self.effect_modes,
@@ -889,119 +857,10 @@ impl ModelScene {
         self.tracking_metrics = true;
         crate::diag!("tracking: debug metrics enabled");
     }
-
-    /// Enable the deterministic synthetic tracking source (debug builds only).
-    pub fn enable_debug_tracking(&mut self) {
-        self.debug_tracking = true;
-        crate::diag!("tracking: debug fake source enabled");
-    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use ayagami_render::ParamInfo;
-
-    fn test_host() -> ParamHost {
-        ParamHost::new(vec![
-            ParamInfo {
-                uid: 9,
-                id: "Param9".into(),
-                min: -1.0,
-                max: 1.0,
-                default: 0.0,
-            },
-            ParamInfo {
-                uid: 25,
-                id: "Param25".into(),
-                min: -1.0,
-                max: 2.0,
-                default: 0.0,
-            },
-        ])
-    }
-
-    fn apply(host: &mut ParamHost, params: Vec<(u32, f32, String)>) {
-        host.begin_frame();
-        for (uid, value, blend) in params {
-            let meta = host.registry().get(uid).unwrap().clone();
-            let value = expression_value(host.get(uid), value, &blend, meta.min, meta.max).unwrap();
-            host.set_scratch(uid, value);
-        }
-    }
-
-    #[test]
-    fn expression_add_multiply_and_overwrite_stay_finite_and_in_range() {
-        let added = expression_value(0.4, 0.3, "Add", 0.0, 1.0).unwrap();
-        assert!((added - 0.7).abs() < 1e-6, "got {added}");
-        assert_eq!(expression_value(0.4, 2.0, "Add", 0.0, 1.0), Some(1.0));
-        assert_eq!(expression_value(0.4, 0.5, "Multiply", 0.0, 1.0), Some(0.2));
-        assert_eq!(
-            expression_value(0.4, -2.0, "Overwrite", -1.0, 1.0),
-            Some(-1.0)
-        );
-        assert_eq!(expression_value(f32::NAN, 0.5, "Add", 0.0, 1.0), None);
-    }
-
-    #[test]
-    fn two_active_expressions_keep_parameters_from_both_files() {
-        let mut expressions = BTreeMap::new();
-        expressions.insert("bj3.exp3.json".into(), vec![(25, 1.0, "Add".into())]);
-        expressions.insert("angry.exp3.json".into(), vec![(9, 1.0, "Add".into())]);
-        let mut active = Vec::new();
-        toggle_expression(&mut active, "bj3.exp3.json");
-        toggle_expression(&mut active, "angry.exp3.json");
-        assert_eq!(active, ["bj3.exp3.json", "angry.exp3.json"]);
-
-        let mut host = test_host();
-        apply(&mut host, expression_params(&expressions, &active));
-        assert_eq!(host.get(25), 1.0);
-        assert_eq!(host.get(9), 1.0);
-
-        toggle_expression(&mut active, "bj3.exp3.json");
-        assert_eq!(active, ["angry.exp3.json"]);
-        apply(&mut host, expression_params(&expressions, &active));
-        assert_eq!(host.get(25), 0.0);
-        assert_eq!(host.get(9), 1.0);
-    }
-
-    #[test]
-    fn clearing_all_expressions_restores_default_parameters() {
-        let mut expressions = BTreeMap::new();
-        expressions.insert("bj3.exp3.json".into(), vec![(25, 1.0, "Add".into())]);
-        expressions.insert("angry.exp3.json".into(), vec![(9, 1.0, "Add".into())]);
-        let mut active = vec!["bj3.exp3.json".into(), "angry.exp3.json".into()];
-
-        let mut host = test_host();
-        apply(&mut host, expression_params(&expressions, &active));
-        assert_eq!(host.get(25), 1.0);
-        assert_eq!(host.get(9), 1.0);
-
-        active.clear();
-        apply(&mut host, expression_params(&expressions, &active));
-        assert_eq!(host.get(25), 0.0);
-        assert_eq!(host.get(9), 0.0);
-    }
-
-    #[test]
-    fn two_active_expressions_layer_the_same_parameter() {
-        let mut expressions = BTreeMap::new();
-        expressions.insert("bj3.exp3.json".into(), vec![(25, 1.0, "Add".into())]);
-        expressions.insert("angry.exp3.json".into(), vec![(25, 0.5, "Multiply".into())]);
-        let mut active = Vec::new();
-        toggle_expression(&mut active, "bj3.exp3.json");
-        toggle_expression(&mut active, "angry.exp3.json");
-
-        let mut host = test_host();
-        apply(&mut host, expression_params(&expressions, &active));
-        assert_eq!(host.get(25), 0.5);
-
-        toggle_expression(&mut active, "angry.exp3.json");
-        assert_eq!(active, ["bj3.exp3.json"]);
-        apply(&mut host, expression_params(&expressions, &active));
-        assert_eq!(host.get(25), 1.0);
-    }
-}
+mod tests;
 
 const BG_SHADER: &str = r#"
 struct VsOut {

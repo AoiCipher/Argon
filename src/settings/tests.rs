@@ -1,5 +1,5 @@
 use super::file::{load_keybinds, load_session};
-use super::store::{Selection, Settings, load, load_or_create, save, save_file, select};
+use super::store::{Settings, load, load_or_create, save, save_file};
 use super::*;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -39,6 +39,21 @@ impl Drop for Temp {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+#[test]
+fn face_model_round_trips_as_a_top_level_string() {
+    let dir = Temp::new();
+    let settings = Settings {
+        model: "hiyori/hiyori.onnx".into(),
+        ..Settings::default()
+    };
+    save(&settings, &dir.file());
+    let text = std::fs::read_to_string(dir.file()).unwrap();
+    assert!(text.contains("model = \"hiyori/hiyori.onnx\""), "{text}");
+    let (loaded, found, warnings) = load(&dir.file());
+    assert!(found && warnings.is_empty(), "{warnings:?}");
+    assert_eq!(loaded.model, "hiyori/hiyori.onnx");
 }
 
 #[test]
@@ -122,6 +137,9 @@ name = \"Webcam\"
 [renderer]
 # My own note
 show_fps = true
+
+[effects]
+auto_breath = \"always\"
 ";
     std::fs::write(dir.file(), original).unwrap();
     let (mut settings, found, warnings) = load(&dir.file());
@@ -136,6 +154,7 @@ show_fps = true
     assert!(text.contains("# My own note"), "{text}");
     assert!(!text.contains("hide_logo"), "{text}");
     assert!(!text.contains("[last_camera]"), "{text}");
+    assert!(!text.contains("auto_breath"), "{text}");
     assert!(!text.contains("camera_on"), "{text}");
     assert!(!text.contains("onnx_provider"), "{text}");
     assert!(text.contains("low_fps_threshold = 24"), "{text}");
@@ -343,42 +362,6 @@ fn nested_sections_round_trip_without_warnings() {
     let (loaded, _, warnings) = load(&dir.file());
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(loaded, settings);
-}
-
-#[test]
-fn model_precedence_preserves_path_versus_folder_origin() {
-    let saved = Some(Some("hiyori_vts"));
-    assert_eq!(
-        select(Some("C:/custom/model.model3.json"), saved, None),
-        Selection::Configured("C:/custom/model.model3.json")
-    );
-    assert_eq!(select(Some(""), saved, None), Selection::Configured(""));
-    assert_eq!(
-        select(None::<&str>, saved, None),
-        Selection::Saved(Some("hiyori_vts"))
-    );
-    assert_eq!(
-        select(None::<&str>, None::<Option<&str>>, None),
-        Selection::Default(None)
-    );
-}
-
-#[test]
-fn camera_precedence_preserves_index_override_and_saved_name() {
-    let saved = LastCamera {
-        index: Some(4),
-        name: Some("USB Camera".into()),
-    };
-    for configured in ["0", "abc", ""] {
-        assert_eq!(
-            select(Some(configured), Some(saved.clone()), LastCamera::default()),
-            Selection::Configured(configured)
-        );
-    }
-    assert_eq!(
-        select(None::<&str>, Some(saved.clone()), LastCamera::default()),
-        Selection::Saved(saved)
-    );
 }
 
 fn camera(index: u32, name: &str) -> crate::ort::source::DeviceInfo {

@@ -1,11 +1,5 @@
 use crate::gpu;
 
-pub(super) const DEFAULT_CAMERA_WIDTH: u32 = 640;
-pub(super) const DEFAULT_CAMERA_HEIGHT: u32 = 480;
-/// Cap for uploaded texture atlases: 8192 keeps common 8K atlases at full size;
-/// lower it to trade edge detail for less memory.
-pub(super) const DEFAULT_MAX_TEXTURE_DIM: u32 = 8192;
-
 /// Where the face landmarker should run, as requested.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LandmarkerTarget {

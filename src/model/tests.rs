@@ -5,7 +5,11 @@ use super::{find_model3, inspect_model};
 
 #[test]
 fn inspect_finds_model3_in_a_folder() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/character/hiyori_vts");
+    let Some(dir) = super::character_asset("hiyori_vts/hiyori.model3.json")
+        .and_then(|path| path.parent().map(Path::to_path_buf))
+    else {
+        return;
+    };
     let found = find_model3(&dir).expect("folder has a model3 marker");
     assert_eq!(found.file_name().unwrap(), "hiyori.model3.json");
     assert_eq!(find_model3(&found), Some(found));

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Argon</string>
+  <key>CFBundleDisplayName</key><string>Argon</string>
+  <key>CFBundleIdentifier</key><string>dev.aoicipher.argon</string>
+  <key>CFBundleExecutable</key><string>Argon</string>
+  <key>CFBundleVersion</key><string>VERSION_PLACEHOLDER</string>
+  <key>CFBundleShortVersionString</key><string>VERSION_PLACEHOLDER</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>LSMinimumSystemVersion</key><string>13.4</string>
+  <!-- Without this the OS blocks camera access for a plain app bundle. -->
+  <key>NSCameraUsageDescription</key><string>Argon tracks your face to drive the Live2D model.</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>

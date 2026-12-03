@@ -126,16 +126,27 @@ fn classify_path(env: &Environment, path: &Path) -> Result<(Kind, (u32, u32)), S
         .map_err(|error| format!("{name}: cannot build session: {error}"))?
         .commit_from_file(path)
         .map_err(|error| format!("{name}: cannot load model: {error}"))?;
-    classify(&session).map_err(|error| format!("{name}: {error}"))
+    let result = classify(&session);
+    crate::diag!(
+        "model: {} -> {}",
+        path.display(),
+        match &result {
+            Ok((kind, _size)) => format!(
+                "ok ({})",
+                match kind {
+                    Kind::Detector => "detector",
+                    Kind::Landmarker => "landmarker",
+                }
+            ),
+            Err(reason) => format!("unusable: {reason}"),
+        }
+    );
+    result.map_err(|error| format!("{name}: {error}"))
 }
 
 /// The first detector in `dir`, ignoring `skip`. Files that do not classify are
 /// not detectors and are skipped.
-fn find_detector(
-    env: &Environment,
-    dir: &Path,
-    skip: &Path,
-) -> Option<(PathBuf, (u32, u32))> {
+fn find_detector(env: &Environment, dir: &Path, skip: &Path) -> Option<(PathBuf, (u32, u32))> {
     for path in onnx_files(dir).ok()? {
         if path == skip {
             continue;
@@ -194,6 +205,7 @@ fn scan_dir(env: &Environment, dir: &Path, folder: Option<&str>) -> Vec<Entry> {
     let models = match onnx_files(dir) {
         Ok(models) => models,
         Err(reason) => {
+            crate::diag!("model: {reason}");
             return vec![Entry::Rejected {
                 path: dir.to_path_buf(),
                 reason,
@@ -202,13 +214,17 @@ fn scan_dir(env: &Environment, dir: &Path, folder: Option<&str>) -> Vec<Entry> {
     };
     if models.is_empty() {
         return match folder {
-            Some(_) => vec![Entry::Rejected {
-                path: dir.to_path_buf(),
-                reason: "no .onnx files".into(),
-            }],
+            Some(_) => {
+                crate::diag!("model: no .onnx files in {}", dir.display());
+                vec![Entry::Rejected {
+                    path: dir.to_path_buf(),
+                    reason: "no .onnx files".into(),
+                }]
+            }
             None => Vec::new(),
         };
     }
+    crate::diag!("model: {} .onnx file(s) in {}", models.len(), dir.display());
 
     let mut has_detector = false;
     let mut meshes = Vec::new();
@@ -268,10 +284,12 @@ fn entry_sort_key(entry: &Entry) -> (u8, String) {
 /// files in immediate child folders. Deeper files and non-`.onnx` files are
 /// ignored. Each landmarker pairs with the first detector in its own folder.
 pub(crate) fn scan(root: &Path) -> Vec<Entry> {
+    crate::diag!("model: scanning {}", root.display());
     let children = scan::child_folders(root);
     let env = match super::backend::environment() {
         Ok(env) => env,
         Err(error) => {
+            crate::diag!("model: ONNX runtime unavailable: {error}");
             return children
                 .into_iter()
                 .map(|child| match child {
@@ -287,11 +305,34 @@ pub(crate) fn scan(root: &Path) -> Vec<Entry> {
     let mut entries = scan_dir(env, root, None);
     for child in children {
         match child {
-            Err((path, reason)) => entries.push(Entry::Rejected { path, reason }),
-            Ok((name, path)) => entries.extend(scan_dir(env, &path, Some(&name))),
+            Err((path, reason)) => {
+                crate::diag!("model: folder {}: rejected ({reason})", path.display());
+                entries.push(Entry::Rejected { path, reason });
+            }
+            Ok((name, path)) => {
+                let dir_entries = scan_dir(env, &path, Some(&name));
+                for entry in &dir_entries {
+                    match entry {
+                        Entry::Valid { id, .. } => {
+                            crate::diag!("model: found landmarker '{id}'");
+                        }
+                        Entry::Rejected { path, reason } => {
+                            crate::diag!("model: rejected {}: {reason}", path.display());
+                        }
+                    }
+                }
+                entries.extend(dir_entries);
+            }
         }
     }
     entries.sort_by_key(entry_sort_key);
+    crate::diag!(
+        "model: {} landmarker(s) available",
+        entries
+            .iter()
+            .filter(|entry| matches!(entry, Entry::Valid { .. }))
+            .count()
+    );
     entries
 }
 

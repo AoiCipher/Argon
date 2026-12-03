@@ -63,7 +63,21 @@ fn app_settings_shows_plain_language_controls_and_advanced() {
     let (mut state, status, devices) = frame();
     let runtime = RuntimeInfo::default();
     state.tab = Tab::AppSettings;
-    let text = draw_body(&state, &status, &devices, &runtime, 800.0);
+    let app = AppSnapshot {
+        landmarker_options: vec!["hiyori / hiyori.onnx".into()],
+        landmarker_selected: Some(0),
+        ..Default::default()
+    };
+    let text = draw_body_with(
+        &state,
+        &status,
+        &devices,
+        &runtime,
+        &ModelSnapshot::default(),
+        &ExpressionSnapshot::default(),
+        &app,
+        1600.0,
+    );
     for expected in [
         "Face tracking",
         "Face tracking runs on",
@@ -81,6 +95,9 @@ fn app_settings_shows_plain_language_controls_and_advanced() {
         "Higher keeps more detail when zoomed in, but uses more memory.",
         "Low is for weak PCs; Maximum is for strong PCs and 8K models.",
         "Advanced",
+        "Model",
+        "Rescan",
+        "assets/model/<name>.onnx or assets/model/<folder>/<name>.onnx",
     ] {
         assert!(
             text.contains(expected),

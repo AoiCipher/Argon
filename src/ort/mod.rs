@@ -13,7 +13,6 @@ pub mod source;
 mod timing;
 
 pub(crate) use backend::{ModelSlot, camera_service};
-pub use backend::test_ep;
 pub use service::CameraFrame;
 
 #[cfg(test)]

@@ -524,6 +524,86 @@ fn no_face_publishes_an_inactive_frame() {
     assert!(service.shutdown());
 }
 
+#[test]
+fn reload_replaces_inference_without_reopening_the_camera() {
+    let control = Control::default();
+    let owner = control.clone();
+    let provider = Arc::new(AtomicUsize::new(0));
+    let service_provider = provider.clone();
+    let service = CameraService::spawn(
+        move || FakeCamera::new(owner),
+        move || {
+            let index = service_provider.fetch_add(1, Ordering::SeqCst);
+            Ok(Box::new(FakeInference(Arc::new(AtomicUsize::new(index)))))
+        },
+        |_| {},
+    );
+    let generation = service.start(request()).unwrap();
+    control.update(|state| state.permits += 2);
+    wait(|| service.tracking().is_some());
+    let reload = service.reload();
+    control.update(|state| state.permits += 1);
+    assert_eq!(reload.recv_timeout(Duration::from_secs(5)).unwrap(), Ok(()));
+    assert_eq!(service.status().generation, generation);
+    assert!(matches!(service.status().state, State::Running { .. }));
+    control.update(|state| state.permits += 1);
+    wait(|| {
+        service
+            .tracking()
+            .is_some_and(|tracking| tracking.sequence > 1)
+    });
+    control.update(|state| state.permits += 1);
+    assert_eq!(
+        service
+            .reload()
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap(),
+        Ok(())
+    );
+    control.update(|state| state.permits += 1);
+    let state = control.0.0.lock().unwrap();
+    assert_eq!((state.opens, state.closes), (1, 0));
+    assert_eq!(provider.load(Ordering::SeqCst), 3);
+}
+
+#[test]
+fn failed_reload_keeps_the_previous_inference_running() {
+    let control = Control::default();
+    let owner = control.clone();
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let service = CameraService::spawn(
+        move || FakeCamera::new(owner),
+        move || {
+            let attempt = attempts.fetch_add(1, Ordering::SeqCst);
+            if attempt == 0 {
+                Ok(Box::new(FakeInference(attempts.clone())))
+            } else {
+                Err("cannot load the new model".into())
+            }
+        },
+        |_| {},
+    );
+    let generation = service.start(request()).unwrap();
+    control.update(|state| state.permits += 2);
+    wait(|| service.tracking().is_some());
+    let reload = service.reload();
+    control.update(|state| state.permits += 1);
+    assert_eq!(
+        reload.recv_timeout(Duration::from_secs(5)).unwrap(),
+        Err("cannot load the new model".into())
+    );
+    control.update(|state| state.permits += 1);
+    wait(|| {
+        service
+            .tracking()
+            .is_some_and(|tracking| tracking.sequence > 1)
+    });
+    assert_eq!(service.status().generation, generation);
+    assert!(matches!(service.status().state, State::Running { .. }));
+    control.update(|state| state.permits += 1);
+    assert!(service.shutdown());
+}
+
 // Ignored hardware test helpers. These env vars are test-only knobs for the
 // maintainer's manual camera check, not application configuration.
 fn hardware_service() -> CameraService {

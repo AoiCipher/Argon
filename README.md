@@ -1,5 +1,9 @@
 # Argon
 
+<p align="center">
+  <img src="assets/logo.svg" alt="Argon logo" width="160">
+</p>
+
 Argon is a small app for vtubers. It opens your own Live2D model in a window. It can also use your webcam to find a face and draw the tracking points in a preview.
 
 ## Early development
@@ -14,8 +18,8 @@ Works:
 - Choose which GPU or CPU runs the face tracking. Argon lists Auto, CPU and the GPUs it can see, then checks your choice really ran the models before it trusts it.
 - Save your camera, model and backend choices in `settings.toml`.
 - Move the model with face tracking: head, eyes, brows and mouth follow the camera, using the parameter names in the model's sidecar files.
-- Blink, breathe and sway hair and accessories with Ayagami physics while the model is shown.
-- Print a GPU list or run a headless provider check from the terminal.
+- Blink and sway hair and accessories with Ayagami physics while the model is shown.
+- Print a GPU list from the terminal.
 - Inspect a model's parameter inventory from the terminal with `--inspect-model`.
 - Print the full model inventory (expressions, pose, parameters, blink and breath targets, tracking, physics) at startup when `debug = true`.
 
@@ -107,7 +111,7 @@ Argon owns the parameter values. It keeps a persistent `base` pose and rebuilds 
 3. Breathing oscillates the `ParamBreath` parameter.
 4. Ayagami physics sways the hair and accessories, using its compatibility preset.
 
-Blink and breathing skip any parameter an active animation is keying, so they do not fight a motion. No animations are played in this build, so in practice nothing is skipped yet. VTube's physics strength, wind and dragging multipliers are read and printed but are not applied. Animations and expressions are planned for later.
+Blink skips any parameter an active animation is keying, so it does not fight a motion. No animations are played in this build, so in practice nothing is skipped yet. VTube's physics strength, wind and dragging multipliers are read and printed but are not applied. Animations and expressions are planned for later.
 
 ## Face tracking details
 
@@ -120,6 +124,8 @@ The latest solved frame is published through one slot. The render thread takes i
 After acquisition, the landmark mesh runs on a smoothed face box and the detector checks again every two seconds. Five mesh failures reacquire from a fresh detection. The twelve solved channels then pass through a One Euro filter with separate settings for mouth, head, gaze, eyes and brows. Fast motion raises the filter cutoff so the model follows the face without adding lag. Losing the face resets both the filter and the search box.
 
 Models with a `.vtube.json` keep their own mappings. Models without one use twelve fixed default mappings, and `--inspect-model` prints `default-mapping: active count=12` for them. The default mappings use the common sidecar input and output ranges.
+
+The exact ONNX model contract Argon accepts — input shape, output tensors, supported landmark counts, folder layout, and what is rejected — is in [`MODEL_SPEC.md`](MODEL_SPEC.md).
 
 ## If something does not work
 
@@ -134,22 +140,17 @@ If the camera stops responding, the settings window shows `Camera is not respond
 
 ## Configuration
 
-Everything Argon reads at startup lives in `settings.toml` beside the executable (in `target/debug/` with `cargo run`). The file is written on first launch and rewritten only when a value actually changes. With `debug = false` Argon prints nothing during normal use.
+Everything Argon reads at startup lives in `settings.toml` beside the executable (in `target/debug/` with `cargo run`). The file is written on first launch and rewritten only when a value actually changes. Last character, landmarker and camera choices are kept in `state.toml` next to it. With `debug = false` Argon prints nothing during normal use.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `version` | `1` | Schema version. Leave at 1. |
 | `debug` | `false` | Keep false for a silent app. True attaches a console and prints diagnostics. |
 | `[renderer] show_fps` | `false` | Show an FPS counter on the character and camera previews. |
-| `[renderer] low_fps_threshold` | `40` | FPS below which the counter flashes red. |
+| `[renderer] low_fps_threshold` | `24` | FPS below which the counter flashes red. |
 | `[renderer] low_fps_warning` | `true` | Enable or disable the low-FPS flash. Both windows use the same setting. |
-| `onnx_provider` | `"auto"` | Last provider that ran the face models. |
-| `last_character`, `last_landmarker` | unset | Asset ids remembered from the last run. |
-| `last_camera.index`, `last_camera.name` | unset | Camera remembered from the last run. |
-| `camera_on` | `false` | Persisted camera state. |
-| `[character] id` | `""` | Folder name under `assets/character/` to load. |
-| `[character] model_path` | `""` | Direct path to a `.model3.json`, overriding `id`. |
-| `[character] landmarker_id` | `""` | Folder name under `assets/model/`. |
+| `model` | `""` | Face model file under `assets/model/`. |
+| `[character] model_path` | `""` | Direct path to a `.model3.json`, overriding the scanned model. |
 | `[character] assets_root` | `""` | Override the `assets/` folder location. |
 | `[camera] index` | `0` | Camera device index. |
 | `[camera] width`, `[camera] height` | `640`, `480` | Requested capture size. |
@@ -159,7 +160,9 @@ Everything Argon reads at startup lives in `settings.toml` beside the executable
 | `[gpu] render` | automatic | `--list-gpus` index for the render adapter. |
 | `[gpu] landmarker` | `"auto"` | `auto`, `cpu`, `cuda:<i>`, `directml:<i>` or a `--list-gpus` index. |
 | `[gpu] max_texture_dim` | `8192` | Upper bound for uploaded textures. |
-| `[effects] auto_blink`, `[effects] auto_breath` | `"auto"` | `off`, `auto` or `always`. See below. |
+| `[effects] auto_blink` | `"auto"` | `off`, `auto` or `always`. See below. |
+| `[effects] blink_duration_ms` | `160` | How long one blink takes. |
+| `[effects] blink_interval_min_ms`, `[effects] blink_interval_max_ms` | `2000`, `6000` | Wait range between blinks. |
 | `[tracking] min_detection_confidence` | `0.5` | Ignore detections below this score. |
 | `[tracking] face_presence_acquire` | `0.6` | Score needed to acquire a face. |
 | `[tracking] face_presence_lose` | `0.4` | Score below which a face is being lost. |
@@ -168,7 +171,6 @@ Everything Argon reads at startup lives in `settings.toml` beside the executable
 | `[tracking] min_eye_face_ratio`, `[tracking] max_eye_face_ratio` | `0.35`, `0.85` | Accepted outer-eye span divided by face width. |
 | `[tracking] max_head_deg_per_s` | `900` | Reject implausibly fast head turns. |
 | `[tracking] max_channel_jump` | `0.6` | Reject implausibly large one-frame channel jumps. |
-| `[tracking] max_rejected_frames` | `5` | Consecutive rejects before dropping the face. |
 | `[tracking] stale_ms` | `500` | Age at which a frame is stale. |
 | `[tracking] ramp_in_ms`, `[tracking] ramp_out_ms` | `0`, `500` | Blend times into and out of tracking. Tracking starts moving on the first frame. |
 | `[tracking] roi_smoothing` | `true` | Hold the landmark search box until the face moves past the threshold, then follow it gradually. Set false to follow every frame. |
@@ -179,9 +181,9 @@ Everything Argon reads at startup lives in `settings.toml` beside the executable
 | `[tracking.filter] mouth_min_cutoff`, `mouth_beta` | unset | Override the mouth filter. |
 | `[tracking.filter] eyes_min_cutoff`, `eyes_beta` | unset | Override the eyelid filter. |
 | `[tracking.filter] brows_min_cutoff`, `brows_beta` | unset | Override the brow filter. |
-| `[performance] tracking_fps` | `12` | Maximum face inference rate. The camera still captures at its requested rate. |
-| `[performance] render_fps` | `40` | Model redraw rate while the camera is running. |
-| `[performance] idle_render_fps` | `40` | Model redraw rate while the camera is off. |
+| `[performance] tracking_fps` | `10` | Maximum face inference rate. The camera still captures at its requested rate. |
+| `[performance] render_fps` | `30` | Model redraw rate while the camera is running. |
+| `[performance] idle_render_fps` | `30` | Model redraw rate while the camera is off. |
 | `[performance] preview_fps` | `30` | Camera preview upload rate. Lower values save GPU work but make the preview less responsive. |
 | `[debug_settings] profile` | `false` | Print average stage times every five seconds. |
 | `[debug_settings] tracking_metrics` | `false` | Print a tracking summary every two seconds. |
@@ -189,7 +191,7 @@ Everything Argon reads at startup lives in `settings.toml` beside the executable
 
 The model starts at its own parameter defaults and the first tracked face becomes neutral. To re-centre later without closing Argon, stop and start the camera; that recaptures the next face as neutral.
 
-The three `[debug_settings]` switches and the matching `--debug-*` flags apply only when `debug = true`. `auto_blink` and `auto_breath` accept `off`, `auto` (default) and `always`. In `auto`, an effect yields to tracking on parameters the sidecar maps from a live input channel. In `always`, it runs at full strength. In `off`, it is disabled. Unknown values warn and fall back to `auto`.
+The three `[debug_settings]` switches apply only when `debug = true`. `auto_blink` accepts `off`, `auto` (default) and `always`. In `auto`, blinking yields to tracking on parameters the sidecar maps from a live eye channel. In `always`, it runs at full strength. In `off`, it is disabled. Unknown values warn and fall back to `auto`.
 
 With the probe enabled, lines look like `probe: MouthOpen raw=0.123 solved=0.456 param=0.789`. Raw is the solver metric before calibration, solved is the signed tracking channel, and param is what Argon finally wrote to the mapped model parameter. This is the fastest way to see whether a mouth or gaze problem starts in the metric, the solver or the sidecar mapping.
 
@@ -198,31 +200,17 @@ With the probe enabled, lines look like `probe: MouthOpen raw=0.123 solved=0.456
 These always write to the terminal; a console is attached for them automatically. Normal app diagnostics, including errors, print only when `debug = true`. A release build started without a console stays silent unless one of these flags is used.
 
 ```sh
-Argon --help
 Argon --version
 Argon --factory-reset
 Argon --list-gpus
-Argon --test-ep
 Argon --inspect-model assets/character/my-model
-Argon --debug-tracking
-Argon --debug-metrics
-Argon --tracking-jitter 10
-Argon --tracking-record target/pose.rec
-Argon --tracking-replay target/pose.rec assets/character/my-model
-Argon --tracking-replay target/pose.rec assets/character/my-model --with-effects
 ```
 
 `--factory-reset` replaces `settings.toml` with the built-in defaults, even when the old file has an unsupported version. It exits without starting the app.
 
-`--list-gpus` prints the GPU indexes. `--test-ep` loads the two face models and reports which provider ran them. Neither needs a camera. `--inspect-model` prints a model's full inventory (expressions, pose, mappings, inputs, groups, hotkeys, motions, keyed parameters and physics settings) without starting a window, loading the GPU or needing a camera. It takes either a character folder or a path to a `.model3.json` file, and works with `debug = false`. With `debug = true`, Argon also prints the resolved tracking bindings when a model loads.
+`--list-gpus` prints the GPU indexes. `--inspect-model` prints a model's full inventory (expressions, pose, mappings, inputs, groups, hotkeys, motions, keyed parameters and physics settings) without starting a window, loading the GPU or needing a camera. It takes either a character folder or a path to a `.model3.json` file, and works with `debug = false`. With `debug = true`, Argon also prints the resolved tracking bindings when a model loads.
 
-`--debug-tracking` drives the model with a repeating synthetic face instead of the camera, so the parameter pipeline can be tested without a webcam. `--debug-metrics` prints a `tracking-metrics:` line every two seconds with the active state, ramp weight, sample age, sequence, solve time in microseconds and all twelve channel values. Both need a model loaded and `debug = true`.
-
-`--tracking-jitter <seconds>` opens the camera for that many seconds and prints a `tracking-jitter:` line every five seconds. Each line shows the raw and filtered standard deviation for mouth, head, gaze, eyes and brows. Sit still during the sample. It needs a valid landmarker and ignores `debug = false`.
-
-`--tracking-record <file>` guides you through sixteen poses and writes raw 3D face landmarks to `file`. It needs a camera and ignores the first 1.5 seconds of each pose. The recording stores no image pixels and is never committed; keep it under `target/`. Each frame carries a timestamp, pose label, landmark layout, frame size, mirror flag and the raw landmarks.
-
-`--tracking-replay <file> [<character folder>]` feeds a recording through the same solver, calibration and parameter bindings as the live app, with idle effects off. It prints per-pose medians for three layers: L0 raw landmark metrics, L1 solved tracking channels and L2 final `Param*` values with effects off. Each layer is checked against the pose's expected direction; L0 uses the metric's own sign so brow and pupil-y metrics are read correctly. The tool tries at most twelve iterations and stops early after three identical failures for one pose, naming the layer likely at fault. It exits non-zero on failure. Pose labels are used only for scoring, never by the solver. 468-point recordings report gaze poses as N/A because they have no iris landmarks. Add `--with-effects` to print and check an L3 column with idle effects on.
+`--headless` renders one frame to a PNG without opening a window. It takes an optional `--out` path (default `logs/headless-frame.png`), `--width`/`--height`, `--zoom` and `--texture-cap`.
 
 ## Credits
 

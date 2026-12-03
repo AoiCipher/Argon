@@ -11,6 +11,7 @@ use super::state::{
 };
 use super::theme;
 
+#[allow(clippy::too_many_arguments)]
 pub fn show(
     ctx: &egui::Context,
     state: &UiState,

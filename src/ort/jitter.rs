@@ -1,12 +1,6 @@
-use std::error::Error;
 use std::time::{Duration, Instant};
 
-use crate::settings::Settings;
-
-use super::discovery::LandmarkerChoice;
 use super::face::filter::GROUP_NAMES;
-use super::runtime::RuntimeChoice;
-use super::source::StartRequest;
 
 const WINDOW: Duration = Duration::from_secs(5);
 const REPORT_INTERVAL: Duration = Duration::from_secs(5);
@@ -98,92 +92,5 @@ fn group_channels(group: usize) -> &'static [usize] {
     }
 }
 
-/// Samples the live camera for the requested number of seconds and prints the
-/// same grouped standard deviations the debug metric prints every 5 s.
-pub(crate) fn sample_live(
-    model: LandmarkerChoice,
-    runtime: RuntimeChoice,
-    mut settings: Settings,
-    seconds: f32,
-) -> Result<(), Box<dyn Error>> {
-    if !seconds.is_finite() || seconds <= 0.0 {
-        return Err("--tracking-jitter needs a positive number of seconds".into());
-    }
-    settings.camera.no_infer = false;
-    settings.camera.no_camera = false;
-    let camera = super::camera_service(
-        std::sync::Arc::new(std::sync::Mutex::new(Some(model))),
-        runtime,
-        false,
-        false,
-        settings.clone(),
-        |_| {},
-    );
-    let generation = camera.start(StartRequest {
-        index: settings.camera.index,
-        width: settings.camera.width,
-        height: settings.camera.height,
-        fps: settings.camera.fps,
-        format: settings.camera.format.clone(),
-    })?;
-    let deadline = Instant::now() + Duration::from_secs_f32(seconds);
-    let mut meter = JitterMeter::default();
-    let mut next_report = Instant::now() + Duration::from_secs(5);
-    crate::logging::cli("tracking-jitter: sit still while the camera samples");
-    while Instant::now() < deadline {
-        let status = camera.status();
-        if status.generation == generation && status.not_responding {
-            crate::logging::cli("tracking-jitter: camera stopped responding");
-            break;
-        }
-        if let Some(tracking) = camera.tracking()
-            && tracking.generation == generation
-        {
-            meter.push(tracking.sequence, tracking.raw, tracking.filtered);
-        }
-        if Instant::now() >= next_report {
-            next_report += Duration::from_secs(5);
-            if let Some(line) = meter.report() {
-                crate::logging::cli(&line);
-            }
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    }
-    let _ = camera.stop();
-    camera.shutdown();
-    if let Some(line) = meter.report() {
-        crate::logging::cli(&line);
-    }
-    Ok(())
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn duplicate_frames_are_ignored_and_report_needs_two_samples() {
-        let mut meter = JitterMeter::default();
-        meter.push(1, [1.0; 12], [1.0; 12]);
-        meter.push(1, [9.0; 12], [9.0; 12]);
-        assert_eq!(meter.samples.len(), 1);
-        assert!(meter.report().is_none());
-        meter.push(2, [1.0; 12], [1.0; 12]);
-        assert!(
-            meter
-                .report()
-                .is_some_and(|line| line.contains("head raw="))
-        );
-    }
-
-    #[test]
-    fn noise_reduction_is_visible_in_the_report() {
-        let mut meter = JitterMeter::default();
-        for index in 0..20 {
-            let noise = if index % 2 == 0 { 1.0 } else { -1.0 };
-            meter.push(index, [noise; 12], [noise * 0.1; 12]);
-        }
-        let line = meter.report().expect("report exists");
-        assert!(line.contains("head raw=1.00000 filtered=0.10000"), "{line}");
-    }
-}
+mod tests;

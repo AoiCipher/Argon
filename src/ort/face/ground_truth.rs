@@ -120,10 +120,14 @@ fn smile_moves_the_mouth_smile_channel() {
 
 #[test]
 fn relaxed_neutral_lands_on_every_parameter_default() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let bundle = ModelBundle::load(&root.join("assets/character/hiyori_vts/hiyori.model3.json"));
-    let mut moc = std::fs::File::open(root.join("assets/character/hiyori_vts/hiyori.moc3"))
-        .expect("moc3 exists");
+    let Some(model3) = crate::model::character_asset("hiyori_vts/hiyori.model3.json") else {
+        return;
+    };
+    let Some(moc3) = crate::model::character_asset("hiyori_vts/hiyori.moc3") else {
+        return;
+    };
+    let bundle = ModelBundle::load(&model3);
+    let mut moc = std::fs::File::open(moc3).expect("moc3 exists");
     let model = ParsedModel::load(&mut moc).expect("valid moc3");
     let params = model
         .params()

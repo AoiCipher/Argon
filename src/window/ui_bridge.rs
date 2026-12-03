@@ -315,13 +315,24 @@ impl WindowManager {
             run_on_options: runtime.options.clone(),
             run_on_selected: runtime.selected,
             run_on_reason,
-            landmarker_options: self.landmarker_ids.clone(),
-            landmarker_selected: self
-                .settings
-                .session
-                .last_landmarker
-                .as_deref()
-                .and_then(|id| self.landmarker_ids.iter().position(|value| value == id)),
+            landmarker_options: self
+                .landmarkers
+                .iter()
+                .map(|entry| entry.label.clone())
+                .collect(),
+            landmarker_selected: {
+                let selected_id = if self.settings.settings.model.is_empty() {
+                    self.settings.session.last_landmarker.as_deref()
+                } else {
+                    Some(self.settings.settings.model.as_str())
+                };
+                selected_id
+                    .and_then(|id| self.landmarkers.iter().position(|entry| entry.id == id))
+                    .or_else(|| (!self.landmarkers.is_empty()).then_some(0))
+            },
+            landmarker_loading: self.landmarker_loading.clone(),
+            landmarker_error: self.landmarker_error.clone(),
+            landmarker_missing: self.landmarker_missing.clone(),
             smoothing_options: SMOOTHING
                 .iter()
                 .map(|value| smoothing_label(value).to_owned())
@@ -340,7 +351,6 @@ impl WindowManager {
             preset_selected: self.preset_position(),
             switches: AppSwitchState {
                 blink: settings.effects.auto_blink != "off",
-                breath: settings.effects.auto_breath != "off",
                 show_fps: settings.renderer.show_fps,
                 low_fps_warning: settings.renderer.low_fps_warning,
             },
@@ -545,17 +555,21 @@ impl WindowManager {
                 }
                 UiAction::StopCamera => self.stop_camera(),
                 UiAction::SelectDevice(position) => {
-                    let Some(index) = self
-                        .hub
-                        .devices
-                        .lock()
-                        .ok()
-                        .and_then(|devices| selected_device_index(&devices, Some(position)))
-                    else {
+                    let Some((index, name)) = self.hub.devices.lock().ok().and_then(|devices| {
+                        selected_device_index(&devices, Some(position))
+                            .map(|index| (index, devices.name_of(index)))
+                    }) else {
                         continue;
                     };
                     self.ui.selected_device = Some(position);
                     self.probe_modes(index);
+                    self.settings.set_last_camera(
+                        LastCamera {
+                            index: Some(index),
+                            name,
+                        },
+                        self.settings.settings.camera.on,
+                    );
                     // Picking a different device while running applies it live.
                     if matches!(self.camera.status().state, State::Running { .. }) {
                         self.start_camera(index);
@@ -758,11 +772,54 @@ impl WindowManager {
                     }
                 }
                 UiAction::SetLandmarker(position) => {
-                    let Some(id) = self.landmarker_ids.get(position).cloned() else {
+                    let Some(entry) = self.landmarkers.get(position).cloned() else {
                         continue;
                     };
-                    self.settings.session.last_landmarker = Some(id);
-                    self.settings.persist();
+                    let previous = self.model_slot.lock().unwrap().clone();
+                    self.landmarker_loading = Some(entry.id.clone());
+                    self.landmarker_error = None;
+                    self.landmarker_missing = None;
+                    self.main_window().request_redraw();
+                    let slot = self.model_slot.clone();
+                    let camera = self.camera.clone();
+                    let proxy = self.proxy.clone();
+                    std::thread::spawn(move || {
+                        let result =
+                            crate::ort::discovery::verify_selected(&entry.path).map(|files| {
+                                crate::ort::discovery::LandmarkerChoice {
+                                    id: entry.id.clone(),
+                                    files,
+                                }
+                            });
+                        match result {
+                            Ok(choice) => {
+                                *slot.lock().unwrap() = Some(choice);
+                                let outcome = camera
+                                    .reload()
+                                    .recv_timeout(std::time::Duration::from_secs(30))
+                                    .unwrap_or_else(|_| Err("model load timed out".into()));
+                                if outcome.is_err() {
+                                    *slot.lock().unwrap() = previous;
+                                }
+                                let _ = proxy.send_event(UserEvent::LandmarkerLoaded {
+                                    id: entry.id.clone(),
+                                    result: outcome,
+                                });
+                            }
+                            Err(error) => {
+                                let _ = proxy.send_event(UserEvent::LandmarkerLoaded {
+                                    id: entry.id.clone(),
+                                    result: Err(error),
+                                });
+                            }
+                        }
+                    });
+                }
+                UiAction::RescanModels => {
+                    self.refresh_models();
+                    self.landmarker_error = None;
+                    self.landmarker_missing = None;
+                    self.main_window().request_redraw();
                 }
                 UiAction::SetSmoothing(position) => {
                     let Some(preset) = SMOOTHING.get(position) else {
@@ -818,14 +875,6 @@ impl WindowManager {
                     match switch {
                         AppSwitch::Blink => {
                             settings.effects.auto_blink = if settings.effects.auto_blink == "off" {
-                                "auto".into()
-                            } else {
-                                "off".into()
-                            };
-                        }
-                        AppSwitch::Breath => {
-                            settings.effects.auto_breath = if settings.effects.auto_breath == "off"
-                            {
                                 "auto".into()
                             } else {
                                 "off".into()
@@ -936,10 +985,10 @@ impl WindowManager {
                 UiAction::ArmReset => self.ui.reset_confirming = true,
                 UiAction::CancelReset => self.ui.reset_confirming = false,
                 UiAction::ResetSettings => {
-                    if let Some(path) = settings_path() {
-                        if let Err(error) = crate::settings::factory_reset(&path) {
-                            diag!("settings: reset failed: {error}");
-                        }
+                    if let Some(path) = settings_path()
+                        && let Err(error) = crate::settings::factory_reset(&path)
+                    {
+                        diag!("settings: reset failed: {error}");
                     }
                     self.settings.settings = Settings::default();
                     self.settings.session = SessionFile::default();
@@ -1032,83 +1081,4 @@ fn smoothing_label(value: &str) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn egui_drives_global_keys_only_outside_windows() {
-        assert!(egui_binding(&Keybind::parse("1").unwrap()));
-        assert_eq!(
-            egui_binding(&Keybind::parse("F9").unwrap()),
-            cfg!(not(windows))
-        );
-    }
-
-    #[test]
-    fn model_folder_opens_the_character_directory() {
-        assert_eq!(
-            WindowManager::character_folder(Path::new("assets")),
-            PathBuf::from("assets/character")
-        );
-    }
-
-    #[test]
-    fn texture_presets_cover_low_to_maximum() {
-        assert_eq!(
-            TEXTURE_PRESETS.map(|(size, _)| size),
-            [1024, 2048, 4096, 8192]
-        );
-        assert!(TEXTURE_PRESETS[0].1.starts_with("Low"));
-        assert!(TEXTURE_PRESETS[3].1.starts_with("Maximum"));
-    }
-
-    #[test]
-    fn camera_preview_opens_sixteen_by_nine_and_never_below_the_minimum() {
-        assert_eq!(requested_preview_size(480), (480, 270));
-        assert_eq!(requested_preview_size(1280), (1280, 720));
-        assert_eq!(requested_preview_size(120), (320, 180));
-    }
-
-    #[test]
-    fn clear_key_clears_expressions_and_a_new_key_replaces_it() {
-        let f9 = Keybind::parse("F9").unwrap();
-        let f10 = Keybind::parse("F10").unwrap();
-        let mut defaults = std::collections::BTreeMap::new();
-        defaults.insert(
-            crate::settings::key_id("NaraXZ", "smile.exp.json"),
-            f9.clone(),
-        );
-        let mut store = KeybindStore::load(std::collections::BTreeMap::new(), Some("F9".into()));
-        store.rebuild_owners_with(&defaults);
-
-        // The clear key wins over the expression sharing it and empties the
-        // active list, leaving the model on its default state.
-        let mut active = vec!["smile.exp.json".to_owned()];
-        let effect = binding_effect(&store, &f9, Some("NaraXZ"));
-        assert_eq!(effect, BindingEffect::ClearExpressions);
-        assert!(apply_effect(&mut active, effect));
-        assert!(active.is_empty());
-
-        // After rebinding, the old key only toggles its expression and never
-        // resets the list.
-        store.set_clear_all(&f10).unwrap();
-        let effect = binding_effect(&store, &f9, Some("NaraXZ"));
-        assert_eq!(effect, BindingEffect::Toggle("smile.exp.json".into()));
-        let mut active = Vec::new();
-        assert!(apply_effect(&mut active, effect));
-        assert_eq!(active, ["smile.exp.json"]);
-        assert_eq!(
-            binding_effect(&store, &f10, Some("NaraXZ")),
-            BindingEffect::ClearExpressions
-        );
-    }
-
-    #[test]
-    #[cfg(windows)]
-    fn explorer_selects_the_exact_file() {
-        assert_eq!(
-            explorer_select_argument(Path::new(r"C:\Argon\settings.toml")),
-            std::ffi::OsString::from(r"/select,C:\Argon\settings.toml")
-        );
-    }
-}
+mod tests;

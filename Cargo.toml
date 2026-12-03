@@ -56,6 +56,14 @@ ort = { version = "2.0.0-rc.15", features = ["coreml"] }
 [profile.dev.package."*"]
 opt-level = 3
 
+# CI only: tests do not need optimized dependencies, and skipping that codegen
+# keeps each platform job inside its time budget.
+[profile.ci]
+inherits = "dev"
+
+[profile.ci.package."*"]
+opt-level = 0
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

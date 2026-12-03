@@ -1,4 +1,3 @@
-use super::types::{DEFAULT_CAMERA_HEIGHT, DEFAULT_CAMERA_WIDTH, DEFAULT_MAX_TEXTURE_DIM};
 use super::*;
 use crate::gpu::{self, GpuInfo};
 use std::collections::HashMap;
@@ -72,7 +71,10 @@ fn defaults_when_nothing_is_set() {
         }
     );
     assert!(!config.no_camera && !config.no_infer && !config.profile);
-    assert_eq!(config.max_texture_dim, DEFAULT_MAX_TEXTURE_DIM);
+    assert_eq!(
+        config.max_texture_dim,
+        crate::settings::Settings::default().gpu.max_texture_dim
+    );
     assert!(warnings.is_empty(), "{warnings:?}");
 }
 
@@ -189,8 +191,14 @@ fn render_gpu_must_be_an_integer() {
 fn camera_values_fall_back_with_a_warning() {
     let (config, warnings) = parse(&[("camera.index", "nope"), ("camera.width", "-1")]);
     assert_eq!(config.camera.index, 0);
-    assert_eq!(config.camera.width, DEFAULT_CAMERA_WIDTH);
-    assert_eq!(config.camera.height, DEFAULT_CAMERA_HEIGHT);
+    assert_eq!(
+        config.camera.width,
+        crate::settings::Settings::default().camera.width
+    );
+    assert_eq!(
+        config.camera.height,
+        crate::settings::Settings::default().camera.height
+    );
     assert_eq!(warnings.len(), 2, "{warnings:?}");
 }
 
@@ -231,7 +239,10 @@ fn flag_vars_are_presence_only() {
 #[test]
 fn texture_cap_rejects_zero_and_accepts_positive_values() {
     let (config, warnings) = parse(&[("gpu.max_texture_dim", "0")]);
-    assert_eq!(config.max_texture_dim, DEFAULT_MAX_TEXTURE_DIM);
+    assert_eq!(
+        config.max_texture_dim,
+        crate::settings::Settings::default().gpu.max_texture_dim
+    );
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].contains("gpu.max_texture_dim"));
     assert!(warnings[0].contains("at least 1"));

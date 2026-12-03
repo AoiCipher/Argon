@@ -1,9 +1,14 @@
 use std::collections::HashSet;
 
+#[cfg(any(windows, test))]
 const VK_SHIFT: u16 = 0x10;
+#[cfg(any(windows, test))]
 const VK_CONTROL: u16 = 0x11;
+#[cfg(any(windows, test))]
 const VK_MENU: u16 = 0x12;
+#[cfg(any(windows, test))]
 const VK_LWIN: u16 = 0x5b;
+#[cfg(any(windows, test))]
 const VK_RWIN: u16 = 0x5c;
 
 pub(crate) fn pressed_names() -> HashSet<String> {
@@ -20,6 +25,7 @@ pub(crate) fn pressed_names() -> HashSet<String> {
 
 /// Read the global key state. `is_down` receives a Windows virtual-key code,
 /// so the same mapping can be checked without touching the real keyboard.
+#[cfg(any(windows, test))]
 fn pressed_names_with(is_down: impl Fn(u16) -> bool) -> HashSet<String> {
     // Win-modified keys are not representable in a binding; never report a
     // bare Win press or let Win+K masquerade as K.
@@ -130,38 +136,4 @@ fn pressed_names_with(is_down: impl Fn(u16) -> bool) -> HashSet<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn down(vks: &[u16]) -> impl Fn(u16) -> bool + '_ {
-        |vk| vks.contains(&vk)
-    }
-
-    #[test]
-    fn bare_modifiers_are_not_hotkeys() {
-        assert!(pressed_names_with(down(&[VK_CONTROL])).is_empty());
-        assert!(pressed_names_with(down(&[VK_SHIFT])).is_empty());
-        assert!(pressed_names_with(down(&[VK_MENU])).is_empty());
-        assert!(pressed_names_with(down(&[VK_LWIN])).is_empty());
-        assert!(pressed_names_with(down(&[VK_RWIN])).is_empty());
-    }
-
-    #[test]
-    fn function_numpad_and_modified_keys_are_reported_by_name() {
-        let names = pressed_names_with(down(&[0x70]));
-        assert_eq!(names, HashSet::from(["F1".to_owned()]));
-        assert_eq!(
-            pressed_names_with(down(&[0x61])),
-            HashSet::from(["Num1".to_owned()])
-        );
-        let names = pressed_names_with(down(&[VK_CONTROL, 0x4b]));
-        assert_eq!(names, HashSet::from(["Ctrl+K".to_owned()]));
-        assert!(!names.iter().any(|name| name.contains("CONTROL")));
-    }
-
-    #[test]
-    fn windows_key_combinations_are_ignored() {
-        assert!(pressed_names_with(down(&[VK_LWIN, 0x4b])).is_empty());
-        assert!(pressed_names_with(down(&[VK_RWIN, 0x70])).is_empty());
-    }
-}
+mod tests;

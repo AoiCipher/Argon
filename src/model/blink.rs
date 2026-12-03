@@ -9,9 +9,37 @@ use super::ayagami_host::{ParamHost, ParamRegistry};
 use super::bundle::ModelBundle;
 use super::tracking::TrackingFrame;
 
-const BLINK_DURATION: f32 = 0.16;
-const DELAY_MIN: f32 = 2.0;
-const DELAY_SPAN: f32 = 4.0;
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BlinkTiming {
+    pub duration: f32,
+    pub interval_min: f32,
+    pub interval_max: f32,
+}
+
+impl Default for BlinkTiming {
+    fn default() -> Self {
+        Self {
+            duration: 0.16,
+            interval_min: 2.0,
+            interval_max: 6.0,
+        }
+    }
+}
+
+impl BlinkTiming {
+    pub(crate) fn from_millis(
+        duration_ms: u32,
+        interval_min_ms: u32,
+        interval_max_ms: u32,
+    ) -> Self {
+        let interval_min_ms = interval_min_ms.max(1);
+        Self {
+            duration: duration_ms.max(1) as f32 / 1000.0,
+            interval_min: interval_min_ms as f32 / 1000.0,
+            interval_max: interval_max_ms.max(interval_min_ms) as f32 / 1000.0,
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct BlinkState {
@@ -21,6 +49,7 @@ pub(crate) struct BlinkState {
     blinking: bool,
     tracking_valid: bool,
     seed: u64,
+    timing: BlinkTiming,
 }
 
 impl BlinkState {
@@ -61,9 +90,15 @@ impl BlinkState {
             blinking: false,
             tracking_valid: false,
             seed,
+            timing: BlinkTiming::default(),
         };
         state.reset_interval();
         state
+    }
+
+    pub(crate) fn set_timing(&mut self, timing: BlinkTiming) {
+        self.timing = timing;
+        self.reset_interval();
     }
 
     fn add_target(targets: &mut Vec<u32>, registry: &ParamRegistry, id: &str) {
@@ -95,7 +130,8 @@ impl BlinkState {
     pub(crate) fn reset_interval(&mut self) {
         self.phase = 0.0;
         self.blinking = false;
-        self.delay = DELAY_MIN + DELAY_SPAN * self.random();
+        self.delay = self.timing.interval_min
+            + (self.timing.interval_max - self.timing.interval_min) * self.random();
     }
 
     pub(crate) fn step(&mut self, dt: f32, can_start: bool, tracked_eyes: bool) {
@@ -105,7 +141,7 @@ impl BlinkState {
         self.tracking_valid = tracked_eyes;
         self.phase += dt;
         if self.blinking {
-            if self.phase >= BLINK_DURATION {
+            if self.phase >= self.timing.duration {
                 self.reset_interval();
             }
         } else if can_start && self.phase >= self.delay {
@@ -119,7 +155,7 @@ impl BlinkState {
         if !self.blinking {
             return 1.0;
         }
-        let t = (self.phase / BLINK_DURATION).min(1.0);
+        let t = (self.phase / self.timing.duration).min(1.0);
         1.0 - (std::f32::consts::PI * t).sin()
     }
 
@@ -144,110 +180,4 @@ impl BlinkState {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use ayagami_render::ParamInfo;
-    use std::path::Path;
-
-    fn hiyori_bundle() -> ModelBundle {
-        ModelBundle::load(
-            &Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("assets/character/hiyori_vts/hiyori.model3.json"),
-        )
-    }
-
-    fn host() -> ParamHost {
-        let params = vec![
-            ParamInfo {
-                uid: 0,
-                id: "ParamAngleX".into(),
-                min: -30.0,
-                max: 30.0,
-                default: 0.0,
-            },
-            ParamInfo {
-                uid: 1,
-                id: "ParamEyeLOpen".into(),
-                min: 0.0,
-                max: 1.9,
-                default: 1.9,
-            },
-            ParamInfo {
-                uid: 2,
-                id: "ParamEyeROpen".into(),
-                min: 0.0,
-                max: 1.9,
-                default: 1.9,
-            },
-        ];
-        ParamHost::new(params)
-    }
-
-    #[test]
-    fn hiyori_blink_targets_both_eyes() {
-        let bundle = hiyori_bundle();
-        let h = host();
-        let blink = BlinkState::new(&bundle, h.registry());
-        assert_eq!(blink.targets().len(), 2);
-        assert!(
-            blink
-                .targets()
-                .contains(&h.registry().uid_of("ParamEyeLOpen").unwrap())
-        );
-        assert!(
-            blink
-                .targets()
-                .contains(&h.registry().uid_of("ParamEyeROpen").unwrap())
-        );
-    }
-
-    #[test]
-    fn blink_multiplies_current_value_and_skips_keyed_params() {
-        let bundle = hiyori_bundle();
-        let mut h = host();
-        let mut blink = BlinkState::new(&bundle, h.registry());
-        let left = h.registry().uid_of("ParamEyeLOpen").unwrap();
-        let right = h.registry().uid_of("ParamEyeROpen").unwrap();
-        h.begin_frame();
-
-        blink.blinking = true;
-        blink.phase = BLINK_DURATION * 0.5;
-        assert!(blink.factor() < 0.001, "fully closed at midpoint");
-        let keyed: HashSet<u32> = [left].into_iter().collect();
-        blink.apply(&mut h, &keyed, |_| 1.0);
-        assert_eq!(h.get(left), 1.9, "keyed param untouched");
-        assert!(h.get(right) < 0.01, "un-keyed eye closed");
-        assert_eq!(h.base(right), 1.9, "blink never writes base");
-    }
-
-    #[test]
-    fn acquire_starts_a_fresh_interval_with_no_blink() {
-        let bundle = hiyori_bundle();
-        let h = host();
-        let mut blink = BlinkState::new(&bundle, h.registry());
-        blink.blinking = true;
-        blink.phase = BLINK_DURATION * 0.5;
-        blink.reset_interval();
-        assert_eq!(blink.factor(), 1.0);
-        assert!(blink.delay >= DELAY_MIN);
-        for _ in 0..100 {
-            blink.step(0.01, true, false);
-            assert_eq!(blink.factor(), 1.0, "no blink in the fresh interval");
-        }
-    }
-
-    #[test]
-    fn blink_ends_after_its_duration_and_waits_again() {
-        let bundle = hiyori_bundle();
-        let h = host();
-        let mut blink = BlinkState::new(&bundle, h.registry());
-        blink.delay = 0.1;
-        blink.step(0.11, true, false);
-        assert!(blink.blinking);
-        blink.step(BLINK_DURATION * 0.5, false, false);
-        assert!(blink.factor() < 0.01);
-        blink.step(BLINK_DURATION, false, false);
-        assert!(!blink.blinking, "blink returns to the interval state");
-        assert_eq!(blink.factor(), 1.0);
-    }
-}
+mod tests;

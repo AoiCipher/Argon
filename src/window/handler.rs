@@ -146,13 +146,6 @@ impl ApplicationHandler<UserEvent> for WindowManager {
             );
             scene.set_background(&self.ctx, &self.settings.settings.background.path.clone());
         }
-        if self.debug_tracking {
-            if let Some(scene) = scene.as_mut() {
-                scene.enable_debug_tracking();
-            } else {
-                diag!("tracking: debug fake source requested but no model loaded");
-            }
-        }
         if self.tracking_metrics
             && let Some(scene) = scene.as_mut()
         {
@@ -246,9 +239,6 @@ impl ApplicationHandler<UserEvent> for WindowManager {
                             &self.ctx,
                             &self.settings.settings.background.path.clone(),
                         );
-                        if self.debug_tracking {
-                            scene.enable_debug_tracking();
-                        }
                         if self.tracking_metrics {
                             scene.enable_tracking_metrics();
                         }
@@ -273,6 +263,24 @@ impl ApplicationHandler<UserEvent> for WindowManager {
                     && let Some(state) = self.windows.get(&id)
                 {
                     state.window.request_redraw();
+                }
+            }
+            UserEvent::LandmarkerLoaded { id, result } => {
+                if self.landmarker_loading.as_deref() != Some(id.as_str()) {
+                    return;
+                }
+                self.landmarker_loading = None;
+                match result {
+                    Ok(()) => {
+                        self.landmarker_error = None;
+                        self.settings.settings.model = id.clone();
+                        self.settings.session.last_landmarker = Some(id);
+                        self.settings.persist();
+                    }
+                    Err(error) => {
+                        self.landmarker_error = Some(error);
+                        self.main_window().request_redraw();
+                    }
                 }
             }
             UserEvent::OpenWindow {
@@ -651,14 +659,14 @@ impl ApplicationHandler<UserEvent> for WindowManager {
             },
             WindowEvent::CursorMoved { position, .. } => {
                 if self.main_id == Some(window_id) {
-                    self.cursor_pos = (position.x as f64, position.y as f64);
+                    self.cursor_pos = (position.x, position.y);
                     if self.panning
                         && let Some((lx, ly)) = self.last_cursor
                     {
                         let window = self.main_window();
                         let size = window.inner_size();
-                        let dx = (position.x as f64 - lx) as f32;
-                        let dy = (position.y as f64 - ly) as f32;
+                        let dx = (position.x - lx) as f32;
+                        let dy = (position.y - ly) as f32;
                         let clip_dx = 2.0 * dx / size.width.max(1) as f32;
                         let clip_dy = -2.0 * dy / size.height.max(1) as f32;
                         self.view_pan = crate::view::apply_pan(
@@ -673,7 +681,7 @@ impl ApplicationHandler<UserEvent> for WindowManager {
                         {
                             scene.set_view(self.view_zoom, self.view_pan);
                         }
-                        self.last_cursor = Some((position.x as f64, position.y as f64));
+                        self.last_cursor = Some((position.x, position.y));
                     }
                 }
             }
@@ -706,50 +714,42 @@ impl ApplicationHandler<UserEvent> for WindowManager {
                     }
                 }
             }
-            WindowEvent::MouseWheel { delta, .. } => {
-                if self.main_id == Some(window_id) {
-                    let over_ui = self
-                        .egui_state
-                        .as_ref()
-                        .is_some_and(|s| s.egui_ctx().egui_wants_pointer_input());
-                    if !model_pointer_input_allowed(over_ui) {
-                        return;
+            WindowEvent::MouseWheel { delta, .. } if self.main_id == Some(window_id) => {
+                let over_ui = self
+                    .egui_state
+                    .as_ref()
+                    .is_some_and(|s| s.egui_ctx().egui_wants_pointer_input());
+                if !model_pointer_input_allowed(over_ui) {
+                    return;
+                }
+                let (dx, dy) = match delta {
+                    winit::event::MouseScrollDelta::LineDelta(x, y) => (x, y),
+                    winit::event::MouseScrollDelta::PixelDelta(pos) => (pos.x as f32, pos.y as f32),
+                };
+                let scroll = if dy != 0.0 { dy } else { dx };
+                if scroll != 0.0 {
+                    let window = self.main_window();
+                    let size = window.inner_size();
+                    let cursor = self.cursor_pos;
+                    let clip_cursor = (
+                        2.0 * cursor.0 as f32 / size.width.max(1) as f32 - 1.0,
+                        1.0 - 2.0 * cursor.1 as f32 / size.height.max(1) as f32,
+                    );
+                    let (new_zoom, new_pan) =
+                        crate::view::apply_zoom(self.view_zoom, scroll, clip_cursor, self.view_pan);
+                    self.view_zoom = new_zoom;
+                    self.view_pan = new_pan;
+                    if let Some(state) = self.windows.get_mut(&window_id)
+                        && let Content::Model {
+                            scene: Some(scene), ..
+                        } = &mut state.content
+                    {
+                        scene.set_view(self.view_zoom, self.view_pan);
                     }
-                    let (dx, dy) = match delta {
-                        winit::event::MouseScrollDelta::LineDelta(x, y) => (x, y),
-                        winit::event::MouseScrollDelta::PixelDelta(pos) => {
-                            (pos.x as f32, pos.y as f32)
-                        }
-                    };
-                    let scroll = if dy != 0.0 { dy } else { dx };
-                    if scroll != 0.0 {
-                        let window = self.main_window();
-                        let size = window.inner_size();
-                        let cursor = self.cursor_pos;
-                        let clip_cursor = (
-                            2.0 * cursor.0 as f32 / size.width.max(1) as f32 - 1.0,
-                            1.0 - 2.0 * cursor.1 as f32 / size.height.max(1) as f32,
-                        );
-                        let (new_zoom, new_pan) = crate::view::apply_zoom(
-                            self.view_zoom,
-                            scroll,
-                            clip_cursor,
-                            self.view_pan,
-                        );
-                        self.view_zoom = new_zoom;
-                        self.view_pan = new_pan;
-                        if let Some(state) = self.windows.get_mut(&window_id)
-                            && let Content::Model {
-                                scene: Some(scene), ..
-                            } = &mut state.content
-                        {
-                            scene.set_view(self.view_zoom, self.view_pan);
-                        }
-                        self.settings.settings.view.zoom = self.view_zoom;
-                        self.settings.settings.view.pan_x = self.view_pan.0;
-                        self.settings.settings.view.pan_y = self.view_pan.1;
-                        self.settings.persist();
-                    }
+                    self.settings.settings.view.zoom = self.view_zoom;
+                    self.settings.settings.view.pan_x = self.view_pan.0;
+                    self.settings.settings.view.pan_y = self.view_pan.1;
+                    self.settings.persist();
                 }
             }
             _ => {}
@@ -801,32 +801,4 @@ impl ApplicationHandler<UserEvent> for WindowManager {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{model_pointer_input_allowed, preview_size};
-
-    #[test]
-    fn camera_preview_resizes_to_sixteen_by_nine() {
-        assert_eq!(
-            preview_size(winit::dpi::PhysicalSize::new(800, 600)),
-            winit::dpi::PhysicalSize::new(800, 450)
-        );
-        assert_eq!(
-            preview_size(winit::dpi::PhysicalSize::new(640, 360)),
-            winit::dpi::PhysicalSize::new(640, 360)
-        );
-        assert_eq!(
-            preview_size(winit::dpi::PhysicalSize::new(100, 50)),
-            winit::dpi::PhysicalSize::new(320, 180)
-        );
-    }
-
-    #[test]
-    fn model_input_ignored_when_pointer_over_ui() {
-        assert!(!model_pointer_input_allowed(true));
-    }
-
-    #[test]
-    fn model_input_allowed_over_model_area() {
-        assert!(model_pointer_input_allowed(false));
-    }
-}
+mod tests;

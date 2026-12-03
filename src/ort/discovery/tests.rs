@@ -12,8 +12,8 @@ fn temp_base(name: &str) -> PathBuf {
 }
 
 fn detector_model(size: u32) -> Vec<u8> {
-    let anchors = (size as i64 / 8) * (size as i64 / 8) * 2
-        + (size as i64 / 16) * (size as i64 / 16) * 6;
+    let anchors =
+        (size as i64 / 8) * (size as i64 / 8) * 2 + (size as i64 / 16) * (size as i64 / 16) * 6;
     onnx_model(
         (
             "input",
@@ -80,9 +80,10 @@ fn scan_lists_root_and_one_level_children_sorted_by_label() {
     let rejected: Vec<_> = entries
         .iter()
         .filter_map(|entry| match entry {
-            Entry::Rejected { path, reason } => {
-                Some((path.file_name().unwrap().to_string_lossy().into_owned(), reason.clone()))
-            }
+            Entry::Rejected { path, reason } => Some((
+                path.file_name().unwrap().to_string_lossy().into_owned(),
+                reason.clone(),
+            )),
             Entry::Valid { .. } => None,
         })
         .collect();
@@ -125,18 +126,18 @@ fn scan_keeps_duplicate_file_names_distinct_by_folder() {
 fn scan_ignores_deep_files_and_non_onnx_files() {
     let root = temp_base("depth");
     std::fs::create_dir_all(root.join("two/deep")).unwrap();
-    std::fs::write(
-        root.join("two/deep/model.onnx"),
-        landmarker_model(256),
-    )
-    .unwrap();
+    std::fs::write(root.join("two/deep/model.onnx"), landmarker_model(256)).unwrap();
     std::fs::write(root.join("two/detector.onnx"), detector_model(128)).unwrap();
     std::fs::write(root.join("two/readme.onnx"), b"not onnx").unwrap();
     std::fs::write(root.join("two/notes.txt"), b"not a model").unwrap();
 
     let entries = scan(&root);
     assert!(valid_ids(&entries).is_empty());
-    assert!(entries.iter().all(|entry| matches!(entry, Entry::Rejected { .. })));
+    assert!(
+        entries
+            .iter()
+            .all(|entry| matches!(entry, Entry::Rejected { .. }))
+    );
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -185,10 +186,7 @@ fn relative_ids_use_forward_slashes_on_every_platform() {
     assert_eq!(relative_id(None, "a.onnx"), "a.onnx");
     assert_eq!(relative_id(Some("hiyori"), "a.onnx"), "hiyori/a.onnx");
     assert_eq!(relative_label(None, "a.onnx"), "a.onnx");
-    assert_eq!(
-        relative_label(Some("hiyori"), "a.onnx"),
-        "hiyori / a.onnx"
-    );
+    assert_eq!(relative_label(Some("hiyori"), "a.onnx"), "hiyori / a.onnx");
 }
 
 // Minimal ONNX protobuf writer: enough for ort to load metadata without inference.

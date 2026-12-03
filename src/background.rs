@@ -11,7 +11,7 @@ pub struct BackgroundImage {
 
 pub enum Background {
     Image(BackgroundImage),
-    Video(VideoPlayer),
+    Video(Box<VideoPlayer>),
 }
 
 impl Background {
@@ -73,7 +73,7 @@ impl Background {
         if player.view.is_none() {
             return Err("no video frame decoded".into());
         }
-        Ok(Background::Video(player))
+        Ok(Background::Video(Box::new(player)))
     }
 
     pub fn view(&self) -> &wgpu::TextureView {
@@ -178,10 +178,8 @@ impl VideoPlayer {
     }
 
     pub fn decode_one(&mut self, ctx: &crate::renderer::GpuContext) {
-        if self.demuxer.is_none() {
-            if self.open_decode(ctx).is_err() {
-                return;
-            }
+        if self.demuxer.is_none() && self.open_decode(ctx).is_err() {
+            return;
         }
         loop {
             if self.eof {

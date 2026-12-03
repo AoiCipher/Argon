@@ -75,6 +75,7 @@ pub enum UiAction {
     SetExpressionSearch(String),
     SetRunOn(usize),
     SetLandmarker(usize),
+    RescanModels,
     SetSmoothing(usize),
     SetBlinkSensitivity(usize),
     Recenter,
@@ -96,7 +97,6 @@ pub enum UiAction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppSwitch {
     Blink,
-    Breath,
     ShowFps,
     LowFpsWarning,
 }
@@ -202,6 +202,9 @@ pub struct AppSnapshot {
     pub run_on_reason: String,
     pub landmarker_options: Vec<String>,
     pub landmarker_selected: Option<usize>,
+    pub landmarker_loading: Option<String>,
+    pub landmarker_error: Option<String>,
+    pub landmarker_missing: Option<String>,
     pub smoothing_options: Vec<String>,
     pub smoothing_selected: Option<usize>,
     pub blink_options: Vec<String>,
@@ -221,7 +224,6 @@ pub struct AppSnapshot {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AppSwitchState {
     pub blink: bool,
-    pub breath: bool,
     pub show_fps: bool,
     pub low_fps_warning: bool,
 }

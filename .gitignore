@@ -6,6 +6,4 @@ settings.toml
 !/assets/character/.gitkeep
 /assets/model/*
 !/assets/model/.gitkeep
-/docs/
 /logs/
-/packaging/

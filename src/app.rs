@@ -8,28 +8,7 @@ use crate::settings::Settings;
 use crate::window::{UserEvent, WindowManager};
 use crate::{assets, gpu, ort, settings, window};
 
-const WINDOW_WIDTH: u32 = 800;
-const WINDOW_HEIGHT: u32 = 800;
-
 pub(crate) fn run(settings: Settings, raw_args: Vec<String>) -> Result<(), Box<dyn Error>> {
-    if let Some(index) = raw_args.iter().position(|arg| arg == "--tracking-record") {
-        let path = raw_args
-            .get(index + 1)
-            .ok_or_else(|| std::io::Error::other("--tracking-record needs a file path"))?;
-        return crate::tracking_tool::record(Path::new(path));
-    }
-    if let Some(index) = raw_args.iter().position(|arg| arg == "--tracking-replay") {
-        let path = raw_args
-            .get(index + 1)
-            .ok_or_else(|| std::io::Error::other("--tracking-replay needs a recording path"))?;
-        let character = raw_args
-            .get(index + 2)
-            .filter(|arg| !arg.starts_with("--"))
-            .map(Path::new);
-        let with_effects = raw_args.iter().any(|arg| arg == "--with-effects");
-        return crate::tracking_tool::replay(Path::new(path), character, with_effects);
-    }
-
     let debug = settings.debug;
     let mut settings_store = settings::SettingsStore::from_settings(settings);
     if raw_args.iter().any(|arg| arg == "--version") {
@@ -181,27 +160,6 @@ pub(crate) fn run(settings: Settings, raw_args: Vec<String>) -> Result<(), Box<d
         crate::diag!("config: {warning}");
     }
 
-    if raw_args.iter().any(|arg| arg == "--test-ep") {
-        let label = ort::test_ep(model)?;
-        crate::logging::cli(format!("provider verified: {label}"));
-        return Ok(());
-    }
-    if let Some(index) = raw_args.iter().position(|arg| arg == "--tracking-jitter") {
-        let seconds = raw_args
-            .get(index + 1)
-            .and_then(|value| value.parse::<f32>().ok())
-            .ok_or_else(|| std::io::Error::other("--tracking-jitter needs a number of seconds"))?;
-        let choice = model.ok_or_else(|| {
-            std::io::Error::other("no valid landmarker is available for --tracking-jitter")
-        })?;
-        return ort::jitter::sample_live(
-            choice,
-            runtime.clone(),
-            settings_store.settings.clone(),
-            seconds,
-        );
-    }
-
     let ctx = pollster::block_on(GpuContext::new(render_index, &gpus))
         .map_err(|error| format!("failed to initialize GPU: {error}"))?;
 
@@ -243,6 +201,8 @@ pub(crate) fn run(settings: Settings, raw_args: Vec<String>) -> Result<(), Box<d
     let saved_camera = settings_store.session.last_camera.clone();
     let camera_on = settings_store.settings.camera.on;
     let tracking_metrics = settings_store.settings.debug_settings.tracking_metrics;
+    let window_width = settings_store.settings.view.window_width;
+    let window_height = settings_store.settings.view.window_height;
     let mut wm = WindowManager::new(
         ctx,
         camera.clone(),
@@ -255,8 +215,8 @@ pub(crate) fn run(settings: Settings, raw_args: Vec<String>) -> Result<(), Box<d
     )?;
     wm.set_main_window(
         "Argon",
-        WINDOW_WIDTH,
-        WINDOW_HEIGHT,
+        window_width,
+        window_height,
         config.model_path.as_deref(),
     );
     if let Some(id) = saved_model_missing {
@@ -265,10 +225,7 @@ pub(crate) fn run(settings: Settings, raw_args: Vec<String>) -> Result<(), Box<d
     if config.model_path.is_none() {
         wm.open_models_tab();
     }
-    if debug && raw_args.iter().any(|arg| arg == "--debug-tracking") {
-        wm.enable_debug_tracking();
-    }
-    if debug && (raw_args.iter().any(|arg| arg == "--debug-metrics") || tracking_metrics) {
+    if debug && tracking_metrics {
         wm.enable_tracking_metrics();
     }
     start_camera_at_launch(&camera, &config, &mut wm, saved_camera, camera_on)?;

@@ -12,7 +12,6 @@ pub mod ort;
 mod platform;
 pub mod renderer;
 pub mod settings;
-mod tracking_tool;
 pub mod ui;
 pub mod view;
 pub mod window;
@@ -46,11 +45,6 @@ fn has_cli_flag(args: &[String]) -> bool {
         "--factory-reset",
         "--list-gpus",
         "--inspect-model",
-        "--test-ep",
-        "--help",
-        "--tracking-record",
-        "--tracking-replay",
-        "--tracking-jitter",
     ]
     .iter()
     .any(|flag| args.iter().any(|arg| arg == flag))

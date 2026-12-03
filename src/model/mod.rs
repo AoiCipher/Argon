@@ -5,7 +5,6 @@ use crate::cli;
 
 mod ayagami_host;
 mod blink;
-mod breath;
 mod bundle;
 mod defaults;
 pub(crate) mod effects;
@@ -17,16 +16,14 @@ mod scene;
 mod texture;
 mod tracking;
 
-pub(crate) use blink::BlinkState;
-pub(crate) use breath::BreathState;
-pub(crate) use pipeline::drive_effects;
 pub use scene::ModelScene;
 pub(crate) use scene::toggle_expression;
-pub(crate) use tracking::{
-    Clock, TrackingBinding, TrackingFrame, TrackingGate, TrackingSample, TrackingStatus,
-};
+pub(crate) use tracking::{TrackingFrame, TrackingSample};
 
+#[cfg(test)]
 pub(crate) use ayagami_host::ParamHost;
+#[cfg(test)]
+pub(crate) use tracking::TrackingBinding;
 
 /// Print a model's sidecar inventory without touching the GPU. The argument
 /// may be a `.model3.json` file or the folder containing one.
@@ -66,6 +63,21 @@ pub fn inspect_model(path: &Path) -> Result<(), Box<dyn Error>> {
         }
     );
     Ok(())
+}
+
+/// Path to a character asset installed beside the source. Returns `None` and
+/// prints a skip note when the model is not present, so a clean checkout
+/// without the licensed Live2D models still passes its test suite.
+#[cfg(test)]
+pub(crate) fn character_asset(relative: &str) -> Option<PathBuf> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("assets/character")
+        .join(relative);
+    if path.exists() {
+        return Some(path);
+    }
+    eprintln!("skipping: assets/character/{relative} is not installed");
+    None
 }
 
 pub(crate) fn find_model3(path: &Path) -> Option<PathBuf> {
