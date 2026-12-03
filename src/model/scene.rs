@@ -110,10 +110,6 @@ pub struct ModelScene {
     effect_modes: EffectModes,
     effect_debug: EffectDebug,
     physics: Option<PhysicsBridge>,
-    /// Debug-only synthetic tracking; off in normal use.
-    debug_tracking: bool,
-    debug_sequence: u64,
-    tracking_phase: f32,
     /// Parameters currently keyed by an active expression; effects skip these.
     active_keys: HashSet<u32>,
     expressions: BTreeMap<String, Vec<(u32, f32, String)>>,
@@ -414,9 +410,6 @@ impl ModelScene {
                 effect_modes,
                 effect_debug: EffectDebug::default(),
                 physics,
-                debug_tracking: false,
-                debug_sequence: 0,
-                tracking_phase: 0.0,
                 active_keys: HashSet::new(),
                 expressions,
                 active_expressions: Vec::new(),
@@ -458,21 +451,6 @@ impl ModelScene {
                 * glam::f32::Affine2::from_scale(glam::f32::vec2(self.view_zoom, self.view_zoom))
                 * base_transform;
 
-        if self.debug_tracking {
-            self.tracking_phase += dt;
-            self.debug_sequence += 1;
-            self.tracking.set(Some(TrackingSample {
-                frame: TrackingFrame::debug(self.tracking_phase),
-                timestamp: Instant::now(),
-                sequence: self.debug_sequence,
-                solve_us: 0,
-                solved: true,
-                raw: [0.0; 12],
-                filtered: TrackingFrame::debug(self.tracking_phase).values(),
-                eye_ratio: 0.56,
-                gate_stats: Default::default(),
-            }));
-        }
         let tracking = self.tracking.step(dt);
         if self.tracking_metrics {
             self.metrics_elapsed += dt;
@@ -878,12 +856,6 @@ impl ModelScene {
     pub fn enable_tracking_metrics(&mut self) {
         self.tracking_metrics = true;
         crate::diag!("tracking: debug metrics enabled");
-    }
-
-    /// Enable the deterministic synthetic tracking source (debug builds only).
-    pub fn enable_debug_tracking(&mut self) {
-        self.debug_tracking = true;
-        crate::diag!("tracking: debug fake source enabled");
     }
 }
 

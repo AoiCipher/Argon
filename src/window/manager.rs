@@ -106,8 +106,6 @@ pub struct WindowManager {
     pub(super) cursor_pos: (f64, f64),
     pub(super) view_zoom: f32,
     pub(super) view_pan: (f32, f32),
-    /// Debug-only synthetic tracking source; off in normal use.
-    pub(super) debug_tracking: bool,
     /// Debug-only periodic tracking metrics; off in normal use.
     pub(super) tracking_metrics: bool,
     /// Optional debug trace of presented frames.
@@ -206,7 +204,6 @@ impl WindowManager {
             cursor_pos: (0.0, 0.0),
             view_zoom,
             view_pan,
-            debug_tracking: false,
             tracking_metrics: false,
             frame_trace: Trace::from_env(debug, "ARGON_FRAME_TRACE"),
             asset_root,
@@ -265,11 +262,6 @@ impl WindowManager {
     pub fn open_models_tab(&mut self) {
         self.ui.settings_open = true;
         self.ui.tab = Tab::Model;
-    }
-
-    /// Turn on the deterministic synthetic tracking source for the loaded model.
-    pub fn enable_debug_tracking(&mut self) {
-        self.debug_tracking = true;
     }
 
     /// Turn on periodic tracking metrics for the loaded model.

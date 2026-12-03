@@ -58,6 +58,7 @@ impl EffectModes {
         modes
     }
 
+    #[cfg(test)]
     pub(crate) fn headless(blink: EffectMode) -> Self {
         Self {
             blink,
@@ -66,10 +67,12 @@ impl EffectModes {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn off() -> Self {
         Self::headless(EffectMode::Off)
     }
 
+    #[cfg(test)]
     pub(crate) fn auto() -> Self {
         Self::headless(EffectMode::Auto)
     }

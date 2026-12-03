@@ -1,12 +1,6 @@
-use std::error::Error;
 use std::time::{Duration, Instant};
 
-use crate::settings::Settings;
-
-use super::discovery::LandmarkerChoice;
 use super::face::filter::GROUP_NAMES;
-use super::runtime::RuntimeChoice;
-use super::source::StartRequest;
 
 const WINDOW: Duration = Duration::from_secs(5);
 const REPORT_INTERVAL: Duration = Duration::from_secs(5);
@@ -96,65 +90,6 @@ fn group_channels(group: usize) -> &'static [usize] {
         3 => &[2, 3],
         _ => &[0, 1],
     }
-}
-
-/// Samples the live camera for the requested number of seconds and prints the
-/// same grouped standard deviations the debug metric prints every 5 s.
-pub(crate) fn sample_live(
-    model: LandmarkerChoice,
-    runtime: RuntimeChoice,
-    mut settings: Settings,
-    seconds: f32,
-) -> Result<(), Box<dyn Error>> {
-    if !seconds.is_finite() || seconds <= 0.0 {
-        return Err("--tracking-jitter needs a positive number of seconds".into());
-    }
-    settings.camera.no_infer = false;
-    settings.camera.no_camera = false;
-    let camera = super::camera_service(
-        std::sync::Arc::new(std::sync::Mutex::new(Some(model))),
-        runtime,
-        false,
-        false,
-        settings.clone(),
-        |_| {},
-    );
-    let generation = camera.start(StartRequest {
-        index: settings.camera.index,
-        width: settings.camera.width,
-        height: settings.camera.height,
-        fps: settings.camera.fps,
-        format: settings.camera.format.clone(),
-    })?;
-    let deadline = Instant::now() + Duration::from_secs_f32(seconds);
-    let mut meter = JitterMeter::default();
-    let mut next_report = Instant::now() + Duration::from_secs(5);
-    crate::logging::cli("tracking-jitter: sit still while the camera samples");
-    while Instant::now() < deadline {
-        let status = camera.status();
-        if status.generation == generation && status.not_responding {
-            crate::logging::cli("tracking-jitter: camera stopped responding");
-            break;
-        }
-        if let Some(tracking) = camera.tracking()
-            && tracking.generation == generation
-        {
-            meter.push(tracking.sequence, tracking.raw, tracking.filtered);
-        }
-        if Instant::now() >= next_report {
-            next_report += Duration::from_secs(5);
-            if let Some(line) = meter.report() {
-                crate::logging::cli(&line);
-            }
-        }
-        std::thread::sleep(Duration::from_millis(25));
-    }
-    let _ = camera.stop();
-    camera.shutdown();
-    if let Some(line) = meter.report() {
-        crate::logging::cli(&line);
-    }
-    Ok(())
 }
 
 #[cfg(test)]

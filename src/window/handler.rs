@@ -146,13 +146,6 @@ impl ApplicationHandler<UserEvent> for WindowManager {
             );
             scene.set_background(&self.ctx, &self.settings.settings.background.path.clone());
         }
-        if self.debug_tracking {
-            if let Some(scene) = scene.as_mut() {
-                scene.enable_debug_tracking();
-            } else {
-                diag!("tracking: debug fake source requested but no model loaded");
-            }
-        }
         if self.tracking_metrics
             && let Some(scene) = scene.as_mut()
         {
@@ -246,9 +239,6 @@ impl ApplicationHandler<UserEvent> for WindowManager {
                             &self.ctx,
                             &self.settings.settings.background.path.clone(),
                         );
-                        if self.debug_tracking {
-                            scene.enable_debug_tracking();
-                        }
                         if self.tracking_metrics {
                             scene.enable_tracking_metrics();
                         }

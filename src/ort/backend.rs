@@ -1,4 +1,3 @@
-use std::error::Error;
 use std::sync::{Arc, Mutex, Once};
 use std::time::{Duration, Instant};
 
@@ -334,32 +333,4 @@ pub(crate) fn camera_service(
         },
         notify,
     )
-}
-
-/// `--test-ep`: the full provider trial with the selected models, headlessly.
-/// Proves the packaged layout is alive: ONNX Runtime loads, the archives'
-/// assets resolve, and one provider verifies (CPU alone verifies fine, no
-/// GPU is required). Release smoke tests call this.
-pub fn test_ep(model: Option<LandmarkerChoice>) -> Result<String, Box<dyn Error>> {
-    let Some(model) = model else {
-        return Err("no valid landmarker selection".into());
-    };
-    crate::diag!(
-        "test-ep: landmarker id={} detect={} mesh={}",
-        model.id,
-        model.files.detect_path.display(),
-        model.files.mesh_path.display()
-    );
-    let env = environment()?;
-    let gpus = crate::gpu::detect();
-    let detect = model.files.detect_path.to_string_lossy();
-    let mesh = model.files.mesh_path.to_string_lossy();
-    let (_landmarker, label) = ep::create_landmarker(
-        env,
-        &detect,
-        &mesh,
-        &crate::config::LandmarkerPlan::Auto,
-        &gpus,
-    )?;
-    Ok(label)
 }

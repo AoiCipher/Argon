@@ -16,15 +16,14 @@ mod scene;
 mod texture;
 mod tracking;
 
-pub(crate) use blink::BlinkState;
-pub(crate) use pipeline::drive_effects;
 pub use scene::ModelScene;
 pub(crate) use scene::toggle_expression;
-pub(crate) use tracking::{
-    Clock, TrackingBinding, TrackingFrame, TrackingGate, TrackingSample, TrackingStatus,
-};
+pub(crate) use tracking::{TrackingFrame, TrackingSample};
 
+#[cfg(test)]
 pub(crate) use ayagami_host::ParamHost;
+#[cfg(test)]
+pub(crate) use tracking::TrackingBinding;
 
 /// Print a model's sidecar inventory without touching the GPU. The argument
 /// may be a `.model3.json` file or the folder containing one.
