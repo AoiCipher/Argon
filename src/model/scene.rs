@@ -15,7 +15,7 @@ use crate::renderer::{BACKGROUND_COLOR, GpuContext};
 use wgpu::util::DeviceExt;
 
 use super::ayagami_host::ParamHost;
-use super::blink::BlinkState;
+use super::blink::{BlinkState, BlinkTiming};
 use super::bundle::ModelBundle;
 use super::effects::{EffectDebug, EffectModes};
 use super::physics::PhysicsBridge;
@@ -311,7 +311,12 @@ impl ModelScene {
             binding.dump(host.registry());
         }
 
-        let blink = BlinkState::new(&bundle, host.registry());
+        let mut blink = BlinkState::new(&bundle, host.registry());
+        blink.set_timing(BlinkTiming::from_millis(
+            settings.effects.blink_duration_ms,
+            settings.effects.blink_interval_min_ms,
+            settings.effects.blink_interval_max_ms,
+        ));
         let targets: Vec<&str> = blink
             .targets()
             .iter()

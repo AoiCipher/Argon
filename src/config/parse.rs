@@ -2,10 +2,7 @@ use crate::gpu::{self, GpuInfo};
 use crate::settings::Settings;
 
 use super::plan::{resolve_landmarker, warn_rejected};
-use super::types::{
-    CameraSetup, Config, DEFAULT_CAMERA_HEIGHT, DEFAULT_CAMERA_WIDTH, DEFAULT_MAX_TEXTURE_DIM,
-    LandmarkerPlan, LandmarkerTarget,
-};
+use super::types::{CameraSetup, Config, LandmarkerPlan, LandmarkerTarget};
 
 impl Config {
     /// Parse the one settings source: settings.toml.
@@ -15,6 +12,7 @@ impl Config {
 
     pub(super) fn from_vars(get: impl Fn(&str) -> Option<String>) -> (Config, Vec<String>) {
         let mut warnings = Vec::new();
+        let defaults = Settings::default();
         let mut config = Config {
             model_path: get("character.model_path").filter(|v| !v.is_empty()),
             character_id: get("character.id").filter(|v| !v.is_empty()),
@@ -30,10 +28,10 @@ impl Config {
             landmarker: parse_landmarker(&get, &mut warnings),
             camera: CameraSetup {
                 index: parse_u32("camera.index", 0, &get, &mut warnings),
-                width: parse_u32("camera.width", DEFAULT_CAMERA_WIDTH, &get, &mut warnings),
-                height: parse_u32("camera.height", DEFAULT_CAMERA_HEIGHT, &get, &mut warnings),
-                fps: parse_u32("camera.fps", 30, &get, &mut warnings),
-                format: get("camera.format").unwrap_or_else(|| "YUYV".into()),
+                width: parse_u32("camera.width", defaults.camera.width, &get, &mut warnings),
+                height: parse_u32("camera.height", defaults.camera.height, &get, &mut warnings),
+                fps: parse_u32("camera.fps", defaults.camera.fps, &get, &mut warnings),
+                format: get("camera.format").unwrap_or(defaults.camera.format),
             },
             camera_requested: get("camera.on").is_some_and(|v| v == "true")
                 || get("camera_on").is_some_and(|v| v == "true"),
@@ -44,16 +42,17 @@ impl Config {
                 .is_some_and(|v| v == "true"),
             max_texture_dim: parse_u32(
                 "gpu.max_texture_dim",
-                DEFAULT_MAX_TEXTURE_DIM,
+                defaults.gpu.max_texture_dim,
                 &get,
                 &mut warnings,
             ),
         };
         if config.max_texture_dim == 0 {
             warnings.push(format!(
-                "gpu.max_texture_dim=\"0\" rejected: expected an integer of at least 1; using {DEFAULT_MAX_TEXTURE_DIM} instead"
+                "gpu.max_texture_dim=\"0\" rejected: expected an integer of at least 1; using {} instead",
+                defaults.gpu.max_texture_dim
             ));
-            config.max_texture_dim = DEFAULT_MAX_TEXTURE_DIM;
+            config.max_texture_dim = defaults.gpu.max_texture_dim;
         }
         (config, warnings)
     }

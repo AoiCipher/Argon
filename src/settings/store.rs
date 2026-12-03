@@ -30,6 +30,8 @@ pub(crate) struct ViewSettings {
     pub zoom: f32,
     pub pan_x: f32,
     pub pan_y: f32,
+    pub window_width: u32,
+    pub window_height: u32,
 }
 
 impl Default for ViewSettings {
@@ -38,6 +40,8 @@ impl Default for ViewSettings {
             zoom: 1.0,
             pan_x: 0.0,
             pan_y: 0.0,
+            window_width: 800,
+            window_height: 800,
         }
     }
 }
@@ -152,12 +156,18 @@ impl Default for RenderSettings {
 #[serde(default)]
 pub(crate) struct EffectSettings {
     pub auto_blink: String,
+    pub blink_duration_ms: u32,
+    pub blink_interval_min_ms: u32,
+    pub blink_interval_max_ms: u32,
 }
 
 impl Default for EffectSettings {
     fn default() -> Self {
         Self {
             auto_blink: "auto".into(),
+            blink_duration_ms: 160,
+            blink_interval_min_ms: 2000,
+            blink_interval_max_ms: 6000,
         }
     }
 }
@@ -328,6 +338,8 @@ impl Settings {
             "view.zoom" => self.view.zoom.to_string(),
             "view.pan_x" => self.view.pan_x.to_string(),
             "view.pan_y" => self.view.pan_y.to_string(),
+            "view.window_width" => self.view.window_width.to_string(),
+            "view.window_height" => self.view.window_height.to_string(),
             "camera.index" => self.camera.index.to_string(),
             "camera.width" => self.camera.width.to_string(),
             "camera.height" => self.camera.height.to_string(),
@@ -350,6 +362,9 @@ impl Settings {
             "render.resize_debounce_ms" => self.render.resize_debounce_ms.to_string(),
             "render.anisotropy" => self.render.anisotropy.to_string(),
             "effects.auto_blink" => self.effects.auto_blink.clone(),
+            "effects.blink_duration_ms" => self.effects.blink_duration_ms.to_string(),
+            "effects.blink_interval_min_ms" => self.effects.blink_interval_min_ms.to_string(),
+            "effects.blink_interval_max_ms" => self.effects.blink_interval_max_ms.to_string(),
             "tracking.min_detection_confidence" => {
                 self.tracking.min_detection_confidence.to_string()
             }
@@ -664,6 +679,8 @@ fn missing_new_keys(path: &Path) -> bool {
                 || !text.contains("infer_body")
                 || !text.contains("preview_width")
                 || !text.contains("preview_height")
+                || !text.contains("window_width")
+                || !text.contains("blink_duration_ms")
                 || !text.contains("max_render_height")
                 || text.contains("# Setting for ")
                 || text.contains("last_character")
@@ -955,56 +972,86 @@ pub(super) fn load(path: &Path) -> (Settings, bool, Vec<String>) {
     {
         settings.gpu.landmarker = value;
     }
+    let defaults = Settings::default();
     if settings.gpu.max_texture_dim == 0 {
-        warnings.push("gpu.max_texture_dim must be at least 1; using 8192".into());
-        settings.gpu.max_texture_dim = 8192;
+        warnings.push(format!(
+            "gpu.max_texture_dim must be at least 1; using {}",
+            defaults.gpu.max_texture_dim
+        ));
+        settings.gpu.max_texture_dim = defaults.gpu.max_texture_dim;
     }
     if settings.render.max_render_height == 0 {
-        warnings.push("render.max_render_height must be at least 1; using 2160".into());
-        settings.render.max_render_height = 2160;
+        warnings.push(format!(
+            "render.max_render_height must be at least 1; using {}",
+            defaults.render.max_render_height
+        ));
+        settings.render.max_render_height = defaults.render.max_render_height;
     }
     if settings.render.anisotropy == 0 || settings.render.anisotropy > 16 {
-        warnings.push("render.anisotropy must be between 1 and 16; using 4".into());
-        settings.render.anisotropy = 4;
+        warnings.push(format!(
+            "render.anisotropy must be between 1 and 16; using {}",
+            defaults.render.anisotropy
+        ));
+        settings.render.anisotropy = defaults.render.anisotropy;
     }
     if settings.camera.width == 0 || settings.camera.height == 0 {
         warnings.push("camera.width and camera.height must be at least 1; using defaults".into());
         if settings.camera.width == 0 {
-            settings.camera.width = 640;
+            settings.camera.width = defaults.camera.width;
         }
         if settings.camera.height == 0 {
-            settings.camera.height = 480;
+            settings.camera.height = defaults.camera.height;
         }
     }
     if settings.camera.fps == 0 {
-        warnings.push("camera.fps must be at least 1; using 30".into());
-        settings.camera.fps = 30;
+        warnings.push(format!(
+            "camera.fps must be at least 1; using {}",
+            defaults.camera.fps
+        ));
+        settings.camera.fps = defaults.camera.fps;
     }
     if settings.camera.preview_width == 0 || settings.camera.preview_height == 0 {
-        warnings.push("camera preview size must be at least 1; using 480x270".into());
-        settings.camera.preview_width = 480;
-        settings.camera.preview_height = 270;
+        warnings.push(format!(
+            "camera preview size must be at least 1; using {}x{}",
+            defaults.camera.preview_width, defaults.camera.preview_height
+        ));
+        settings.camera.preview_width = defaults.camera.preview_width;
+        settings.camera.preview_height = defaults.camera.preview_height;
+    }
+    if settings.view.window_width == 0 {
+        warnings.push(format!(
+            "view.window_width must be at least 1; using {}",
+            defaults.view.window_width
+        ));
+        settings.view.window_width = defaults.view.window_width;
+    }
+    if settings.view.window_height == 0 {
+        warnings.push(format!(
+            "view.window_height must be at least 1; using {}",
+            defaults.view.window_height
+        ));
+        settings.view.window_height = defaults.view.window_height;
     }
     for (name, value, default) in [
         (
             "performance.tracking_fps",
             settings.performance.tracking_fps,
-            10,
+            defaults.performance.tracking_fps,
         ),
         (
             "performance.render_fps",
             settings.performance.render_fps,
-            30,
+            defaults.performance.render_fps,
         ),
         (
             "performance.idle_render_fps",
             settings.performance.idle_render_fps,
-            30,
+            defaults.performance.idle_render_fps,
         ),
         (
             "performance.preview_fps",
             settings.performance.preview_fps,
-            30,
+            defaults.performance.preview_fps,
         ),
     ] {
         if value == 0 {
@@ -1016,6 +1063,27 @@ pub(super) fn load(path: &Path) -> (Settings, bool, Vec<String>) {
                 _ => settings.performance.preview_fps = default,
             }
         }
+    }
+    if settings.effects.blink_duration_ms == 0 {
+        warnings.push(format!(
+            "effects.blink_duration_ms must be at least 1; using {}",
+            defaults.effects.blink_duration_ms
+        ));
+        settings.effects.blink_duration_ms = defaults.effects.blink_duration_ms;
+    }
+    if settings.effects.blink_interval_min_ms == 0 {
+        warnings.push(format!(
+            "effects.blink_interval_min_ms must be at least 1; using {}",
+            defaults.effects.blink_interval_min_ms
+        ));
+        settings.effects.blink_interval_min_ms = defaults.effects.blink_interval_min_ms;
+    }
+    if settings.effects.blink_interval_max_ms < settings.effects.blink_interval_min_ms {
+        warnings.push(format!(
+            "effects.blink_interval_max_ms must be at least blink_interval_min_ms; using {}",
+            settings.effects.blink_interval_min_ms
+        ));
+        settings.effects.blink_interval_max_ms = settings.effects.blink_interval_min_ms;
     }
     let mut provider_warnings = Vec::new();
     let _ = crate::config::parse_landmarker(
@@ -1068,6 +1136,14 @@ fn comments() -> Vec<(&'static str, &'static str)> {
         ("view.zoom", "# Character zoom level."),
         ("view.pan_x", "# Character pan X."),
         ("view.pan_y", "# Character pan Y."),
+        (
+            "view.window_width",
+            "# Initial model window width in pixels.",
+        ),
+        (
+            "view.window_height",
+            "# Initial model window height in pixels.",
+        ),
         (
             "camera.index",
             "# Camera index to use. [camera] on controls whether it starts.",
@@ -1143,6 +1219,18 @@ fn comments() -> Vec<(&'static str, &'static str)> {
         (
             "effects.auto_blink",
             "# Automatic blinking: auto, on, or off.",
+        ),
+        (
+            "effects.blink_duration_ms",
+            "# How long one blink takes, in milliseconds.",
+        ),
+        (
+            "effects.blink_interval_min_ms",
+            "# Shortest wait between blinks, in milliseconds.",
+        ),
+        (
+            "effects.blink_interval_max_ms",
+            "# Longest wait between blinks, in milliseconds.",
         ),
         (
             "tracking.min_detection_confidence",
@@ -1310,6 +1398,11 @@ fn updates(settings: &Settings) -> Vec<(&'static str, String)> {
         ("view.zoom", settings.view.zoom.to_string()),
         ("view.pan_x", settings.view.pan_x.to_string()),
         ("view.pan_y", settings.view.pan_y.to_string()),
+        ("view.window_width", settings.view.window_width.to_string()),
+        (
+            "view.window_height",
+            settings.view.window_height.to_string(),
+        ),
         ("camera.index", settings.camera.index.to_string()),
         ("camera.width", settings.camera.width.to_string()),
         ("camera.height", settings.camera.height.to_string()),
@@ -1352,6 +1445,18 @@ fn updates(settings: &Settings) -> Vec<(&'static str, String)> {
         (
             "effects.auto_blink",
             string("", &settings.effects.auto_blink),
+        ),
+        (
+            "effects.blink_duration_ms",
+            settings.effects.blink_duration_ms.to_string(),
+        ),
+        (
+            "effects.blink_interval_min_ms",
+            settings.effects.blink_interval_min_ms.to_string(),
+        ),
+        (
+            "effects.blink_interval_max_ms",
+            settings.effects.blink_interval_max_ms.to_string(),
         ),
         (
             "tracking.min_detection_confidence",

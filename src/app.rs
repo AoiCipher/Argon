@@ -8,9 +8,6 @@ use crate::settings::Settings;
 use crate::window::{UserEvent, WindowManager};
 use crate::{assets, gpu, ort, settings, window};
 
-const WINDOW_WIDTH: u32 = 800;
-const WINDOW_HEIGHT: u32 = 800;
-
 pub(crate) fn run(settings: Settings, raw_args: Vec<String>) -> Result<(), Box<dyn Error>> {
     if let Some(index) = raw_args.iter().position(|arg| arg == "--tracking-record") {
         let path = raw_args
@@ -243,6 +240,8 @@ pub(crate) fn run(settings: Settings, raw_args: Vec<String>) -> Result<(), Box<d
     let saved_camera = settings_store.session.last_camera.clone();
     let camera_on = settings_store.settings.camera.on;
     let tracking_metrics = settings_store.settings.debug_settings.tracking_metrics;
+    let window_width = settings_store.settings.view.window_width;
+    let window_height = settings_store.settings.view.window_height;
     let mut wm = WindowManager::new(
         ctx,
         camera.clone(),
@@ -255,8 +254,8 @@ pub(crate) fn run(settings: Settings, raw_args: Vec<String>) -> Result<(), Box<d
     )?;
     wm.set_main_window(
         "Argon",
-        WINDOW_WIDTH,
-        WINDOW_HEIGHT,
+        window_width,
+        window_height,
         config.model_path.as_deref(),
     );
     if let Some(id) = saved_model_missing {
