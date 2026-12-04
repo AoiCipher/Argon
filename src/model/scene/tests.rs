@@ -65,6 +65,20 @@ fn two_active_expressions_keep_parameters_from_both_files() {
 }
 
 #[test]
+#[ignore = "requires a headless wgpu adapter"]
+fn background_shader_compiles() {
+    let ctx = pollster::block_on(GpuContext::new(None, &[])).unwrap();
+    let errors = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let _ = ctx
+        .device
+        .create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("argon.bg.shader.test"),
+            source: wgpu::ShaderSource::Wgsl(BG_SHADER.into()),
+        });
+    assert!(pollster::block_on(errors.pop()).is_none());
+}
+
+#[test]
 fn clearing_all_expressions_restores_default_parameters() {
     let mut expressions = BTreeMap::new();
     expressions.insert("bj3.exp3.json".into(), vec![(25, 1.0, "Add".into())]);

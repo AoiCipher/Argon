@@ -238,7 +238,7 @@ impl ModelScene {
                             ty: wgpu::BindingType::Buffer {
                                 ty: wgpu::BufferBindingType::Uniform,
                                 has_dynamic_offset: false,
-                                min_binding_size: Some(std::num::NonZeroU64::new(16).unwrap()),
+                                min_binding_size: Some(std::num::NonZeroU64::new(32).unwrap()),
                             },
                             count: None,
                         },
@@ -652,8 +652,20 @@ impl ModelScene {
         });
         let scene_bg = self.background.as_ref().map(|bg| {
             let (tw, th) = bg.dimensions();
-            let uniform_data: [f32; 4] = [rw as f32, rh as f32, tw as f32, th as f32];
-            let mut bytes = Vec::with_capacity(16);
+            // Encode to sRGB here when the surface does not do it on write,
+            // matching the model's colorspace handling.
+            let encode_srgb = (self.colorspace == RenderColorspace::SRgb) as u8 as f32;
+            let uniform_data: [f32; 8] = [
+                rw as f32,
+                rh as f32,
+                tw as f32,
+                th as f32,
+                encode_srgb,
+                0.0,
+                0.0,
+                0.0,
+            ];
+            let mut bytes = Vec::with_capacity(32);
             for value in uniform_data {
                 bytes.extend_from_slice(&value.to_ne_bytes());
             }
@@ -711,8 +723,19 @@ impl ModelScene {
         }
 
         if let Some(rt) = self.render_tex.as_ref() {
-            let uniform_data: [f32; 4] = [width as f32, height as f32, rw as f32, rh as f32];
-            let mut bytes = Vec::with_capacity(16);
+            // The render target already holds display-encoded pixels, so the
+            // blit must pass them through without a second encode.
+            let uniform_data: [f32; 8] = [
+                width as f32,
+                height as f32,
+                rw as f32,
+                rh as f32,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+            ];
+            let mut bytes = Vec::with_capacity(32);
             for value in uniform_data {
                 bytes.extend_from_slice(&value.to_ne_bytes());
             }
@@ -906,14 +929,28 @@ fn vs(@builtin(vertex_index) i: u32) -> VsOut {
     return out;
 }
 
+struct BgUniform {
+    sizes: vec4<f32>,
+    encode_srgb: f32,
+};
+
 @group(0) @binding(0) var tex: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
-@group(0) @binding(2) var<uniform> sizes: vec4<f32>;
+@group(0) @binding(2) var<uniform> params: BgUniform;
+
+// Same transfer curve as the model shader (ayagami shader.wgsl), so the
+// background lands in the display's sRGB space when the target is not sRGB.
+fn srgb_encode(rgb: vec3<f32>) -> vec3<f32> {
+    let cutoff = rgb < vec3<f32>(0.0031308);
+    let lower = rgb * vec3<f32>(12.92);
+    let higher = vec3<f32>(1.055) * pow(rgb, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055);
+    return select(higher, lower, cutoff);
+}
 
 @fragment
 fn fs(in: VsOut) -> @location(0) vec4<f32> {
-    let window_aspect = sizes.x / sizes.y;
-    let tex_aspect = sizes.z / sizes.w;
+    let window_aspect = params.sizes.x / params.sizes.y;
+    let tex_aspect = params.sizes.z / params.sizes.w;
     var scale = vec2<f32>(1.0, 1.0);
     if (window_aspect > tex_aspect) {
         scale.y = tex_aspect / window_aspect;
@@ -921,6 +958,10 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
         scale.x = window_aspect / tex_aspect;
     }
     let uv = (in.uv - vec2<f32>(0.5, 0.5)) / scale + vec2<f32>(0.5, 0.5);
-    return textureSample(tex, samp, uv);
+    let color = textureSample(tex, samp, uv);
+    if (params.encode_srgb > 0.5) {
+        return vec4<f32>(srgb_encode(color.rgb), color.a);
+    }
+    return color;
 }
 "#;
