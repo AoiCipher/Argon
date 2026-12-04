@@ -43,12 +43,15 @@ Pick the archive that matches your computer and graphics card:
 | Windows with AMD, Intel, or no card | the DirectML Windows build (`directml-windows`) |
 | Linux with an NVIDIA card | the CUDA Linux build (`cuda-linux`) |
 | Linux with AMD, Intel, or no card | the CPU Linux build (`cpu-linux`) |
+| macOS on Apple Silicon | the CoreML macOS build (`coreml-macos-aarch64`) |
 
-If you are not sure, pick DirectML on Windows or CPU on Linux. Argon can fall back to CPU if a GPU option cannot run.
+macOS builds are for Apple Silicon only. There is no Intel Mac build.
+
+If you are not sure, pick DirectML on Windows, CPU on Linux, or the CoreML build on an Apple Silicon Mac. Argon can fall back to CPU if a GPU option cannot run.
 
 1. Download the archive and unpack it.
-2. Keep the `assets/` folder next to the program. Argon looks for it there.
-3. Run `Argon.exe` on Windows, or `Argon` on Linux.
+2. On Windows and Linux, keep the `assets/` folder next to the program. On macOS, the app bundle already contains `assets/`.
+3. Run `Argon.exe` on Windows, `Argon` on Linux, or open `Argon.app` on macOS.
 
 The release includes the face tracking files, so you don't need to download anything else to get started. It does not include a character. See [Bring your own model](#bring-your-own-model).
 
@@ -65,6 +68,8 @@ Open **App settings** and find **Face tracking runs on**.
 | **Auto** | Tries the working GPU options and falls back to CPU. | Start here. |
 | **CPU** | Runs on your processor. Works on every computer. | A GPU is missing, unsupported, or unreliable. |
 | **GPU** | Runs on one graphics card. On Windows this can be DirectML or CUDA. On Linux it is CUDA. | You want faster tracking and the card is supported. |
+
+On macOS, the dropdown has Auto and CPU. Auto uses CoreML when it can. The prebuilt macOS build is for Apple Silicon.
 
 Changes apply right away. Argon runs both face models with the chosen backend and checks that it really did the work. If it could not, Argon moves to the next working option, and the line under the dropdown shows the backend that is actually running.
 
