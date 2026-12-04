@@ -373,46 +373,34 @@ fn camera(index: u32, name: &str) -> crate::ort::source::DeviceInfo {
 }
 
 #[test]
-fn startup_decision_prefers_a_configured_request() {
-    let saved = LastCamera {
-        index: Some(0),
-        name: Some("Cam".into()),
-    };
+fn startup_decision_uses_the_configured_index_without_a_saved_camera() {
     let devices = vec![camera(0, "Cam")];
     assert_eq!(
-        startup_decision(true, false, 2, &saved, true, &devices),
+        startup_decision(false, 2, &LastCamera::default(), true, &devices),
         StartupDecision::Configured(2)
     );
     assert_eq!(
-        startup_decision(true, true, 2, &saved, true, &devices),
+        startup_decision(true, 2, &LastCamera::default(), true, &devices),
         StartupDecision::Off
     );
 }
 
 #[test]
-fn startup_decision_restores_only_a_present_saved_camera() {
+fn startup_decision_restores_the_saved_camera_over_the_configured_index() {
     let saved = LastCamera {
         index: Some(1),
         name: Some("B".into()),
     };
     assert_eq!(
-        startup_decision(
-            false,
-            false,
-            0,
-            &saved,
-            true,
-            &[camera(0, "A"), camera(1, "B")]
-        ),
+        startup_decision(false, 0, &saved, true, &[camera(0, "A"), camera(1, "B")]),
         StartupDecision::Restore(1)
     );
     assert_eq!(
-        startup_decision(false, false, 0, &saved, true, &[camera(0, "A")]),
+        startup_decision(false, 0, &saved, true, &[camera(0, "A")]),
         StartupDecision::Missing
     );
     assert_eq!(
         startup_decision(
-            false,
             false,
             0,
             &LastCamera {
@@ -427,24 +415,18 @@ fn startup_decision_restores_only_a_present_saved_camera() {
 }
 
 #[test]
-fn startup_decision_is_off_without_camera_on_or_a_saved_choice() {
+fn startup_decision_is_off_without_auto_start() {
     let devices = vec![camera(0, "Cam")];
+    let saved = LastCamera {
+        index: Some(0),
+        name: Some("Cam".into()),
+    };
     assert_eq!(
-        startup_decision(
-            false,
-            false,
-            0,
-            &LastCamera {
-                index: Some(0),
-                name: Some("Cam".into())
-            },
-            false,
-            &devices
-        ),
+        startup_decision(false, 0, &saved, false, &devices),
         StartupDecision::Off
     );
     assert_eq!(
-        startup_decision(false, false, 0, &LastCamera::default(), true, &devices),
+        startup_decision(false, 0, &LastCamera::default(), false, &devices),
         StartupDecision::Off
     );
 }

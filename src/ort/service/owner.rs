@@ -138,6 +138,7 @@ pub(super) fn run_owner(
                     let (device, format) = match camera.open(request) {
                         Ok(opened) => opened,
                         Err(message) => {
+                            crate::diag!("camera: failed to open device: {message}");
                             release(
                                 &mut camera,
                                 &mut inference,

@@ -245,49 +245,38 @@ fn start_camera_at_launch(
     saved_camera: settings::LastCamera,
     camera_on: bool,
 ) -> Result<(), Box<dyn Error>> {
-    if config.camera_enabled() {
-        camera.start(ort::source::StartRequest {
-            index: config.camera.index,
-            width: config.camera.width,
-            height: config.camera.height,
-            fps: config.camera.fps,
-            format: config.camera.format.clone(),
-        })?;
+    if !config.camera_enabled() {
         return Ok(());
     }
-    let decision = if config.no_camera || !camera_on {
-        settings::StartupDecision::Off
-    } else {
-        let devices = camera
-            .list_devices()
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .map_err(|error| error.to_string())
-            .and_then(|inner| inner)
-            .unwrap_or_default();
-        settings::startup_decision(
-            false,
-            config.no_camera,
-            0,
-            &saved_camera,
-            camera_on,
-            &devices,
-        )
-    };
-    match decision {
-        settings::StartupDecision::Restore(index) => {
-            camera.start(ort::source::StartRequest {
-                index,
-                width: config.camera.width,
-                height: config.camera.height,
-                fps: config.camera.fps,
-                format: config.camera.format.clone(),
-            })?;
-            Ok(())
-        }
+    // Read the device list so the saved camera is matched by identity, not index.
+    let devices = camera
+        .list_devices()
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .map_err(|error| error.to_string())
+        .and_then(|inner| inner)
+        .unwrap_or_default();
+    let decision = settings::startup_decision(
+        config.no_camera,
+        config.camera.index,
+        &saved_camera,
+        camera_on,
+        &devices,
+    );
+    let index = match decision {
+        settings::StartupDecision::Configured(index)
+        | settings::StartupDecision::Restore(index) => index,
         settings::StartupDecision::Missing => {
             wm.note_saved_camera_missing();
-            Ok(())
+            return Ok(());
         }
-        _ => Ok(()),
-    }
+        settings::StartupDecision::Off => return Ok(()),
+    };
+    camera.start(ort::source::StartRequest {
+        index,
+        width: config.camera.width,
+        height: config.camera.height,
+        fps: config.camera.fps,
+        format: config.camera.format.clone(),
+    })?;
+    Ok(())
 }
