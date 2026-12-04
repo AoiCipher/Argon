@@ -150,13 +150,23 @@ impl BlinkState {
         }
     }
 
-    /// 1.0 while open, dipping to 0.0 at the middle of the blink.
+    /// 1.0 while open, 0.0 through the closed phase in the middle.
     pub(crate) fn factor(&self) -> f32 {
         if !self.blinking {
             return 1.0;
         }
         let t = (self.phase / self.timing.duration).min(1.0);
-        1.0 - (std::f32::consts::PI * t).sin()
+        // Hold the bottom of the curve so a frame step that skips the exact
+        // midpoint still lands on the model's fully closed value.
+        const CLOSE_END: f32 = 0.4;
+        const OPEN_START: f32 = 0.6;
+        if t < CLOSE_END {
+            1.0 - t / CLOSE_END
+        } else if t < OPEN_START {
+            0.0
+        } else {
+            (t - OPEN_START) / (1.0 - OPEN_START)
+        }
     }
 
     pub(crate) fn apply(
@@ -174,7 +184,9 @@ impl BlinkState {
                 continue;
             }
             let factor = 1.0 + applied * (self.factor() - 1.0);
-            host.set_scratch(uid, host.get(uid) * factor);
+            let closed = host.registry().get(uid).map_or(0.0, |meta| meta.min);
+            let current = host.get(uid);
+            host.set_scratch(uid, current + (closed - current) * (1.0 - factor));
         }
     }
 }

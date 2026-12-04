@@ -25,17 +25,13 @@ pub(crate) fn drive_effects(
     debug: Option<&mut EffectDebug>,
 ) {
     host.begin_frame();
-    if let Some(threshold) = (modes.blink == EffectMode::Off).then_some(modes.eye_close_raw()) {
-        binding.apply_with_eye_close(
-            &tracking.frame,
-            host,
-            tracking.weight,
-            &tracking.raw,
-            threshold,
-        );
-    } else {
-        binding.apply(&tracking.frame, host, tracking.weight);
-    }
+    binding.apply_with_eye_close(
+        &tracking.frame,
+        host,
+        tracking.weight,
+        &tracking.raw,
+        modes.eye_close_raw(),
+    );
 
     let eyes = [
         tracking.frame.active && tracking.frame.valid[2],

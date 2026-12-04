@@ -54,24 +54,73 @@ fn hiyori_blink_targets_both_eyes() {
 }
 
 #[test]
-fn blink_multiplies_current_value_and_skips_keyed_params() {
-    let Some(bundle) = hiyori_bundle() else {
-        return;
-    };
-    let mut h = host();
-    let mut blink = BlinkState::new(&bundle, h.registry());
+fn blink_closes_to_the_parameter_minimum_and_skips_keyed_params() {
+    let params = vec![
+        ParamInfo {
+            uid: 0,
+            id: "ParamEyeLOpen".into(),
+            min: 0.0,
+            max: 1.9,
+            default: 1.9,
+        },
+        ParamInfo {
+            uid: 1,
+            id: "ParamEyeROpen".into(),
+            min: 0.0,
+            max: 1.9,
+            default: 1.9,
+        },
+    ];
+    let mut h = ParamHost::new(params);
+    let mut blink = BlinkState::new(&ModelBundle::default(), h.registry());
     let left = h.registry().uid_of("ParamEyeLOpen").unwrap();
     let right = h.registry().uid_of("ParamEyeROpen").unwrap();
     h.begin_frame();
 
     blink.blinking = true;
     blink.phase = BlinkTiming::default().duration * 0.5;
-    assert!(blink.factor() < 0.001, "fully closed at midpoint");
+    assert_eq!(blink.factor(), 0.0, "fully closed at midpoint");
     let keyed: HashSet<u32> = [left].into_iter().collect();
     blink.apply(&mut h, &keyed, |_| 1.0);
     assert_eq!(h.get(left), 1.9, "keyed param untouched");
-    assert!(h.get(right) < 0.01, "un-keyed eye closed");
+    assert_eq!(h.get(right), 0.0, "un-keyed eye reaches the closed value");
     assert_eq!(h.base(right), 1.9, "blink never writes base");
+}
+
+#[test]
+fn blink_holds_the_closed_value_across_a_frame_step() {
+    let params = vec![ParamInfo {
+        uid: 0,
+        id: "ParamEyeLOpen".into(),
+        min: 0.0,
+        max: 2.0,
+        default: 1.0,
+    }];
+    let h = ParamHost::new(params);
+    let mut blink = BlinkState::new(&ModelBundle::default(), h.registry());
+    let duration = BlinkTiming::default().duration;
+    blink.force_blink(duration * 0.35);
+    assert!(blink.factor() > 0.0, "still closing before the hold");
+    // 30 fps lands at 0.52 of the duration, past the exact midpoint.
+    blink.force_blink(duration * 0.52);
+    assert_eq!(blink.factor(), 0.0, "closed hold catches a skipped midpoint");
+}
+
+#[test]
+fn blink_writes_the_parameter_minimum_when_it_is_not_zero() {
+    let params = vec![ParamInfo {
+        uid: 0,
+        id: "ParamEyeLOpen".into(),
+        min: -0.5,
+        max: 1.0,
+        default: 0.7,
+    }];
+    let mut h = ParamHost::new(params);
+    let mut blink = BlinkState::new(&ModelBundle::default(), h.registry());
+    h.begin_frame();
+    blink.force_blink(BlinkTiming::default().duration * 0.5);
+    blink.apply(&mut h, &HashSet::new(), |_| 1.0);
+    assert!((h.get(0) + 0.5).abs() < 1e-5, "closed value is the model minimum");
 }
 
 #[test]

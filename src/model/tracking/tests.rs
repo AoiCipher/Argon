@@ -41,12 +41,13 @@ fn host_from_outputs(bundle: &ModelBundle) -> ParamHost {
     let mut params = Vec::new();
     for mapping in &bundle.parameters {
         if seen.insert(mapping.output.clone()) {
+            let eye = mapping.output == "ParamEyeLOpen" || mapping.output == "ParamEyeROpen";
             params.push(ParamInfo {
                 uid: params.len() as u32,
                 id: mapping.output.clone(),
-                min: -100.0,
-                max: 100.0,
-                default: 0.0,
+                min: if eye { 0.0 } else { -100.0 },
+                max: if eye { 2.0 } else { 100.0 },
+                default: if eye { 1.0 } else { 0.0 },
             });
         }
     }
@@ -414,7 +415,7 @@ fn partial_weight_scales_the_neutral_relative_delta() {
 }
 
 #[test]
-fn default_eyes_close_fully_but_sidecar_eyes_do_not() {
+fn full_blink_closes_default_and_sidecar_eyes() {
     let bundle = ModelBundle::default();
     let ids = ["ParamEyeLOpen", "ParamEyeROpen"];
     let params = ids
@@ -455,14 +456,52 @@ fn default_eyes_close_fully_but_sidecar_eyes_do_not() {
     h.begin_frame();
     let raw = [0.0; 12];
     binding.apply_with_eye_close(&frame, &mut h, 1.0, &raw, 0.10);
-    let snapped = h.get(uid);
-    h.begin_frame();
-    binding.apply(&frame, &mut h, 1.0);
-    assert_eq!(snapped, h.get(uid), "sidecar mappings must stay unchanged");
+    assert_eq!(h.get(uid), 0.0, "sidecar eyes must close fully");
 }
 
 #[test]
-fn sidecar_eyes_match_plain_apply_for_every_frame() {
+fn blink_close_writes_the_model_minimum_not_the_mapping_low() {
+    let bundle = ModelBundle {
+        parameters: vec![super::super::bundle::ParamMapping {
+            input: "EyeOpenLeft".into(),
+            output: "ParamEyeLOpen".into(),
+            input_low: 0.0,
+            input_high: 1.0,
+            output_low: 0.2,
+            output_high: 1.0,
+            use_blinking: false,
+            use_breathing: false,
+            smoothing: 0,
+        }],
+        ..ModelBundle::default()
+    };
+    let params = vec![ParamInfo {
+        uid: 0,
+        id: "ParamEyeLOpen".into(),
+        min: 0.0,
+        max: 1.0,
+        default: 1.0,
+    }];
+    let mut h = ParamHost::new(params);
+    let binding = TrackingBinding::new(&bundle, h.registry());
+    let frame = TrackingFrame {
+        active: true,
+        eye_open_left: 1.0,
+        ..TrackingFrame::default()
+    };
+    let mut raw = [1.0; 12];
+    raw[2] = 0.0;
+    h.begin_frame();
+    binding.apply_with_eye_close(&frame, &mut h, 1.0, &raw, 0.10);
+    assert_eq!(
+        h.get(0),
+        0.0,
+        "full blink must ignore a sidecar low of 0.2"
+    );
+}
+
+#[test]
+fn sidecar_eyes_match_plain_apply_off_a_blink() {
     let Some(bundle) = hiyori_bundle() else {
         return;
     };
@@ -471,8 +510,8 @@ fn sidecar_eyes_match_plain_apply_for_every_frame() {
     for step in 0..240 {
         let frame = TrackingFrame::debug(step as f32 * 0.25);
         let mut raw = [1.0; 12];
-        raw[2] = 0.01;
-        raw[3] = 0.02;
+        raw[2] = 0.5;
+        raw[3] = 0.5;
         h.begin_frame();
         binding.apply(&frame, &mut h, 1.0);
         let plain: Vec<_> = (0..h.registry().len() as u32)
