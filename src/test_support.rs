@@ -11,9 +11,7 @@ pub(crate) fn developer_model_path() -> PathBuf {
         .map(PathBuf::from)
         .and_then(|folder| crate::model::find_model3(&folder))
         .unwrap_or_else(|| {
-            panic!(
-                "set ARGON_TEST_MODEL_DEVELOPER to a Live2D character folder (see .env.example)"
-            )
+            panic!("set ARGON_TEST_MODEL_DEVELOPER to a Live2D character folder (see .env.example)")
         })
 }
 

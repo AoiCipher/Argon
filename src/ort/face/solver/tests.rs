@@ -254,21 +254,14 @@ fn channel_sign_table_covers_all_twelve_channels() {
 
 #[test]
 fn synthetic_yaw_reaches_a_positive_param_angle_x() {
-    let Some(path) = crate::model::character_asset("hiyori_vts/hiyori.model3.json") else {
-        return;
-    };
-    let bundle = crate::model::ModelBundle::load(&path);
-    let ids: std::collections::HashSet<String> = bundle
+    let bundle = crate::model::ModelBundle::default();
+    let params = bundle
         .mappings()
         .into_iter()
-        .map(|mapping| mapping.output)
-        .collect();
-    let params = ids
-        .into_iter()
         .enumerate()
-        .map(|(uid, id)| ayagami_render::ParamInfo {
+        .map(|(uid, mapping)| ayagami_render::ParamInfo {
             uid: uid as u32,
-            id,
+            id: mapping.output,
             min: -100.0,
             max: 100.0,
             default: 0.0,
@@ -283,7 +276,7 @@ fn synthetic_yaw_reaches_a_positive_param_angle_x() {
     let angle = host
         .registry()
         .uid_of("ParamAngleX")
-        .expect("Hiyori has ParamAngleX");
+        .expect("default mapping has ParamAngleX");
     assert!(
         host.get(angle) > 0.0,
         "turn right gives positive ParamAngleX"

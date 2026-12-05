@@ -1,19 +1,22 @@
-use std::path::Path;
-
 use super::texture::{downscale_to_cap, halve_rgba};
 use super::{find_model3, inspect_model};
 
 #[test]
 fn inspect_finds_model3_in_a_folder() {
-    let Some(dir) = super::character_asset("hiyori_vts/hiyori.model3.json")
-        .and_then(|path| path.parent().map(Path::to_path_buf))
-    else {
-        return;
-    };
-    let found = find_model3(&dir).expect("folder has a model3 marker");
-    assert_eq!(found.file_name().unwrap(), "hiyori.model3.json");
+    let temp = tempfile::tempdir().unwrap();
+    let marker = temp.path().join("sample.model3.json");
+    std::fs::write(&marker, "{}").unwrap();
+    let found = find_model3(temp.path()).expect("folder has a model3 marker");
+    assert_eq!(found, marker);
     assert_eq!(find_model3(&found), Some(found));
-    inspect_model(&dir).expect("inspection is headless and succeeds");
+}
+
+#[test]
+#[ignore = "needs ARGON_TEST_MODEL_DEVELOPER set to a Live2D character folder"]
+fn developer_inspect_model_succeeds() {
+    let path = crate::test_support::developer_model_path();
+    let folder = path.parent().expect("model3 lives in a folder");
+    inspect_model(folder).expect("inspection is headless and succeeds");
 }
 
 #[test]

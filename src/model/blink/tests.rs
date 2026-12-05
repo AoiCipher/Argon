@@ -1,11 +1,6 @@
 use super::*;
 use ayagami_render::ParamInfo;
 
-fn hiyori_bundle() -> Option<ModelBundle> {
-    crate::model::character_asset("hiyori_vts/hiyori.model3.json")
-        .map(|path| ModelBundle::load(&path))
-}
-
 fn host() -> ParamHost {
     let params = vec![
         ParamInfo {
@@ -34,10 +29,8 @@ fn host() -> ParamHost {
 }
 
 #[test]
-fn hiyori_blink_targets_both_eyes() {
-    let Some(bundle) = hiyori_bundle() else {
-        return;
-    };
+fn blink_targets_both_eyes() {
+    let bundle = ModelBundle::default();
     let h = host();
     let blink = BlinkState::new(&bundle, h.registry());
     assert_eq!(blink.targets().len(), 2);
@@ -141,9 +134,7 @@ fn custom_timing_changes_blink_duration_and_interval() {
 
 #[test]
 fn acquire_starts_a_fresh_interval_with_no_blink() {
-    let Some(bundle) = hiyori_bundle() else {
-        return;
-    };
+    let bundle = ModelBundle::default();
     let h = host();
     let mut blink = BlinkState::new(&bundle, h.registry());
     blink.blinking = true;
@@ -159,9 +150,7 @@ fn acquire_starts_a_fresh_interval_with_no_blink() {
 
 #[test]
 fn blink_ends_after_its_duration_and_waits_again() {
-    let Some(bundle) = hiyori_bundle() else {
-        return;
-    };
+    let bundle = ModelBundle::default();
     let h = host();
     let mut blink = BlinkState::new(&bundle, h.registry());
     blink.delay = 0.1;

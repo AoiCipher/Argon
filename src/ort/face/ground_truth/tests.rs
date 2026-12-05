@@ -115,15 +115,17 @@ fn smile_moves_the_mouth_smile_channel() {
 }
 
 #[test]
-fn relaxed_neutral_lands_on_every_parameter_default() {
-    let Some(model3) = crate::model::character_asset("hiyori_vts/hiyori.model3.json") else {
-        return;
-    };
-    let Some(moc3) = crate::model::character_asset("hiyori_vts/hiyori.moc3") else {
-        return;
-    };
+#[ignore = "needs ARGON_TEST_MODEL_DEVELOPER set to a Live2D character folder"]
+fn developer_neutral_lands_on_every_parameter_default() {
+    let model3 = crate::test_support::developer_model_path();
+    let stem = model3
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_suffix(".model3.json"))
+        .expect("developer model is a .model3.json file");
+    let moc3 = model3.with_file_name(format!("{stem}.moc3"));
     let bundle = ModelBundle::load(&model3);
-    let mut moc = std::fs::File::open(moc3).expect("moc3 exists");
+    let mut moc = std::fs::File::open(&moc3).expect("moc3 exists beside the model3 file");
     let model = ParsedModel::load(&mut moc).expect("valid moc3");
     let params = model
         .params()

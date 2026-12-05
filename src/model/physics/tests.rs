@@ -1,17 +1,6 @@
 use super::*;
 use ayagami_render::ParamInfo;
 
-fn hiyori_bundle() -> Option<ModelBundle> {
-    crate::model::character_asset("hiyori_vts/hiyori.model3.json")
-        .map(|path| ModelBundle::load(&path))
-}
-
-fn hiyori_model() -> Option<ParsedModel> {
-    let path = crate::model::character_asset("hiyori_vts/hiyori.moc3")?;
-    let mut file = std::fs::File::open(path).expect("moc3 exists");
-    Some(ParsedModel::load(&mut file).expect("valid moc3"))
-}
-
 fn host_for(bundle: &ModelBundle) -> ParamHost {
     let mut ids = bundle.physics3.input_ids.clone();
     ids.extend(bundle.physics3.output_ids.iter().cloned());
@@ -35,36 +24,29 @@ fn host_for(bundle: &ModelBundle) -> ParamHost {
 }
 
 #[test]
-fn cross_check_resolves_all_physics_ids() {
-    let Some(bundle) = hiyori_bundle() else {
-        return;
-    };
-    let Some(model) = hiyori_model() else {
-        return;
-    };
-    let host = host_for(&bundle);
-    let bridge =
-        PhysicsBridge::new(&model, host.registry(), &bundle, &host).expect("physics enabled");
-    assert!(bridge.warnings().is_empty(), "{:?}", bridge.warnings());
-    assert_eq!(bridge.input_key_count(), 5);
-    assert_eq!(bridge.output_key_count(), 35);
-    assert_eq!(bridge.rotation_boost(), 0.2);
-}
+#[ignore = "needs ARGON_TEST_MODEL_DEVELOPER set to a Live2D character folder"]
+fn developer_physics_bridge_resolves_and_applies() {
+    let model3 = crate::test_support::developer_model_path();
+    let stem = model3
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_suffix(".model3.json"))
+        .expect("developer model is a .model3.json file");
+    let moc3 = model3.with_file_name(format!("{stem}.moc3"));
+    let bundle = ModelBundle::load(&model3);
+    let mut file = std::fs::File::open(&moc3).expect("moc3 exists beside the model3 file");
+    let model = ParsedModel::load(&mut file).expect("valid moc3");
 
-#[test]
-fn apply_keeps_scratch_finite_and_never_writes_base() {
-    let Some(bundle) = hiyori_bundle() else {
-        return;
-    };
-    let Some(model) = hiyori_model() else {
-        return;
-    };
     let mut host = host_for(&bundle);
     let mut bridge =
         PhysicsBridge::new(&model, host.registry(), &bundle, &host).expect("physics enabled");
-    let mut driver = Driver::new(&model);
+    assert!(bridge.warnings().is_empty(), "{:?}", bridge.warnings());
+    assert!(bridge.input_key_count() > 0);
+    assert!(bridge.output_key_count() > 0);
+    assert!(bridge.rotation_boost().is_finite());
 
-    let angle = host.registry().uid_of("ParamAngleX").unwrap();
+    let mut driver = Driver::new(&model);
+    let angle = host.registry().uid_of("ParamAngleX").expect("ParamAngleX");
     host.set_base(angle, 12.0);
     host.begin_frame();
     host.set_scratch(angle, 30.0);
@@ -82,9 +64,5 @@ fn apply_keeps_scratch_finite_and_never_writes_base() {
             if meta.uid == angle { 12.0 } else { 0.0 }
         );
     }
-    assert!(
-        bridge
-            .output_uids()
-            .contains(&host.registry().uid_of("ParamHairFront").unwrap())
-    );
+    assert!(!bridge.output_uids().is_empty());
 }
