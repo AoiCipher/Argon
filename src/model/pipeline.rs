@@ -10,6 +10,7 @@ use super::ayagami_host::ParamHost;
 use super::blink::BlinkState;
 use super::effects::{EffectDebug, EffectMode, EffectModes};
 use super::tracking::{TrackingBinding, TrackingStatus};
+use super::vowel::MouthShapeState;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn drive_effects(
@@ -17,6 +18,7 @@ pub(crate) fn drive_effects(
     binding: &TrackingBinding,
     tracking: &TrackingStatus,
     blink: &mut BlinkState,
+    mouth_shape: &mut MouthShapeState,
     active_keys: &HashSet<u32>,
     dt: f32,
     modes: EffectModes,
@@ -52,6 +54,8 @@ pub(crate) fn drive_effects(
             modes.blink_weight(binding.effect_weight(uid, &tracking.frame, tracking.weight))
         });
     }
+
+    mouth_shape.apply(host, dt);
 
     if let Some(debug) = debug {
         let ids = [

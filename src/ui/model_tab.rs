@@ -5,6 +5,7 @@ use egui::{Frame, RichText, ScrollArea, Stroke, TextureHandle, Ui, Vec2};
 use super::state::{ExpressionSnapshot, ModelSnapshot, UiAction, UiState};
 use super::theme;
 use super::widgets::{card, card_body, middle_truncate};
+use crate::model::vowel::Vowel;
 use crate::settings::Keybind;
 
 const PICTURE_SIDE: f32 = 44.0;
@@ -234,6 +235,31 @@ pub fn show_settings(
         if ui.button("Reset view").clicked() {
             actions.push(UiAction::ResetView);
         }
+    });
+
+    card(ui, "Mouth shape", |ui| {
+        if !expressions.mouth_shape_available {
+            ui.label(
+                RichText::new("This model has no mouth parameters").color(theme::text_weak()),
+            );
+        }
+        ui.horizontal(|ui| {
+            for vowel in Vowel::ALL {
+                let latched = expressions.mouth_shape == vowel.key();
+                let button = egui::Button::selectable(latched, RichText::new(vowel.label()).small())
+                    .min_size(Vec2::new(0.0, theme::BUTTON_MIN_HEIGHT));
+                if ui
+                    .add_enabled(expressions.mouth_shape_available, button)
+                    .clicked()
+                {
+                    actions.push(UiAction::SetMouthShape(if latched {
+                        "off".to_owned()
+                    } else {
+                        vowel.key().to_owned()
+                    }));
+                }
+            }
+        });
     });
 
     card(

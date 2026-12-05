@@ -15,6 +15,7 @@ mod physics;
 mod scene;
 mod texture;
 mod tracking;
+pub(crate) mod vowel;
 
 pub use scene::ModelScene;
 pub(crate) use scene::toggle_expression;
