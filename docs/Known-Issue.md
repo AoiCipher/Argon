@@ -150,5 +150,29 @@ mismatch distracts you.
 
 **Fixed yet?** No.
 
+## 12. Model tab rescans the landmarker every time it opens
+
+**What happens:** Every time the Model tab opens, Argon rescans the model
+folder. The scan loads each `.onnx` file into an ONNX session just to classify
+it, so the model list is rebuilt even when no file changed. With `debug = true`
+the scan prints the landmarker list each time. Switching from App settings back
+to the Model tab scans and logs again, even though the folder is unchanged and
+the existing list would have been fine. Navigating in and out of the tab
+repeats the work every time.
+
+**How to reproduce:** Run Argon with `debug = true`, open App settings, then
+open the Model tab. The landmarker list is printed again on each visit to the
+tab, even though nothing on disk changed.
+
+**What to do for now:** Ignore the repeated log lines; the scan does not change
+the result. Use the Rescan button when you actually add or remove model files.
+
+**Fixed yet?** No. The scan is not cached, and tab entry always calls it.
+
+**Where in the code:** `src/window/manager.rs` (`refresh_models`),
+`src/window/ui_bridge.rs` (`SelectTab`, `RescanModels`),
+`src/window/handler.rs` (startup call), `src/ort/discovery.rs` (`scan`,
+`classify_path`).
+
 If you find a new issue, a clear report helps. Include your OS, your GPU, and
 what you were doing when it happened. That makes it much easier to track down.
