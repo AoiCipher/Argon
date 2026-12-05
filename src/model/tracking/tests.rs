@@ -4,6 +4,16 @@ use std::cell::Cell;
 use std::collections::HashSet;
 use std::rc::Rc;
 
+const TRACKING_STALE: Duration = Duration::from_millis(500);
+const TRACKING_RAMP_IN: Duration = Duration::from_millis(200);
+const TRACKING_RAMP_OUT: Duration = Duration::from_millis(500);
+
+impl<C: Clock> TrackingGate<C> {
+    fn new(clock: C) -> Self {
+        Self::with_durations(clock, TRACKING_STALE, TRACKING_RAMP_IN, TRACKING_RAMP_OUT)
+    }
+}
+
 #[derive(Clone)]
 struct FakeClock {
     now: Rc<Cell<Instant>>,

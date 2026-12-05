@@ -175,17 +175,7 @@ impl Drop for RunGuard {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::env_key_eq;
-
-    #[test]
-    fn env_keys_match_using_os_rules() {
-        #[cfg(windows)]
-        assert!(env_key_eq("ARGON_PROFILE", "argon_profile"));
-        #[cfg(not(windows))]
-        assert!(!env_key_eq("ARGON_PROFILE", "argon_profile"));
-    }
-}
+mod tests;
 
 fn workspace_root() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -180,16 +180,6 @@ impl TrackingFrame {
     }
 }
 
-/// Age at which a published frame is no longer safe to drive the model.
-#[cfg(test)]
-pub(crate) const TRACKING_STALE: Duration = Duration::from_millis(500);
-/// Time spent blending into live tracking.
-#[cfg(test)]
-pub(crate) const TRACKING_RAMP_IN: Duration = Duration::from_millis(200);
-/// Time spent blending back to idle after tracking is lost.
-#[cfg(test)]
-pub(crate) const TRACKING_RAMP_OUT: Duration = Duration::from_millis(500);
-
 /// One published frame and the capture time used to judge staleness.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct TrackingSample {
@@ -246,11 +236,6 @@ pub(crate) struct TrackingGate<C = SystemClock> {
 }
 
 impl<C: Clock> TrackingGate<C> {
-    #[cfg(test)]
-    pub(crate) fn new(clock: C) -> Self {
-        Self::with_durations(clock, TRACKING_STALE, TRACKING_RAMP_IN, TRACKING_RAMP_OUT)
-    }
-
     pub(crate) fn with_durations(
         clock: C,
         stale: Duration,
