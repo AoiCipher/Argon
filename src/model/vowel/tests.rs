@@ -59,10 +59,27 @@ fn blend_reaches_the_target_after_120_ms() {
 
     state.apply(&mut host, 0.060);
     let halfway = host.get(0);
-    assert!((halfway - (0.33 + (0.9 - 0.33) * 0.5)).abs() < 1e-6);
+    assert!((halfway - 0.425).abs() < 1e-6);
 
     state.apply(&mut host, 0.060);
-    assert!((host.get(0) - 0.9).abs() < 1e-6);
+    assert!((host.get(0) - 0.85).abs() < 1e-6);
+}
+
+#[test]
+fn open_never_closes_below_the_tracked_value() {
+    let mut above = host(1.0, 1.0);
+    above.set_scratch(0, 0.9);
+    let mut state = MouthShapeState::new(Some(0), None);
+    state.set(Some(Vowel::A));
+    state.apply(&mut above, 1.0);
+    assert_eq!(above.get(0), 0.9);
+
+    let mut host = host(1.0, 1.0);
+    host.set_scratch(0, 0.30);
+    let mut state = MouthShapeState::new(Some(0), None);
+    state.set(Some(Vowel::A));
+    state.apply(&mut host, 0.060);
+    assert!((host.get(0) - 0.425).abs() < 1e-6);
 }
 
 #[test]

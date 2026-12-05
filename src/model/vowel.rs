@@ -105,17 +105,23 @@ impl MouthShapeState {
         self.elapsed_ms = (self.elapsed_ms + dt.max(0.0) * 1000.0).min(BLEND_MS);
         let weight = self.elapsed_ms / BLEND_MS;
         let (open, form) = vowel.shape();
-        for (uid, target) in [(self.open_uid, open), (self.form_uid, form)] {
-            let Some(uid) = uid else {
-                continue;
-            };
-            let Some(meta) = host.registry().get(uid) else {
-                continue;
-            };
+        if let Some(uid) = self.open_uid
+            && let Some(meta) = host.registry().get(uid)
+        {
+            let (min, max) = (meta.min, meta.max);
             let tracked = host.get(uid);
-            let target = target.clamp(meta.min, meta.max);
+            let target = open.clamp(min, max);
+            let value = tracked.max(target * weight);
+            host.set_scratch(uid, value.clamp(min, max));
+        }
+        if let Some(uid) = self.form_uid
+            && let Some(meta) = host.registry().get(uid)
+        {
+            let (min, max) = (meta.min, meta.max);
+            let tracked = host.get(uid);
+            let target = form.clamp(min, max);
             let value = tracked + (target - tracked) * weight;
-            host.set_scratch(uid, value.clamp(meta.min, meta.max));
+            host.set_scratch(uid, value.clamp(min, max));
         }
     }
 }
