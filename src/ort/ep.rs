@@ -210,7 +210,10 @@ fn try_candidate(
     let mut on_expected = 0usize;
     let mut on_cpu = 0usize;
     let mut profiling_worked = true;
-    for finalized in [detect.end_profiling(), mesh.end_profiling()] {
+    for (model, finalized) in [
+        ("detector", detect.end_profiling()),
+        ("mesh", mesh.end_profiling()),
+    ] {
         let counts = match finalized {
             Ok(name) => match profile_counts(Path::new(&name)) {
                 Ok(counts) => counts,
@@ -226,14 +229,18 @@ fn try_candidate(
                 continue;
             }
         };
-        for (provider, count) in counts {
+        let mut session_seen = 0usize;
+        for (provider, count) in &counts {
+            session_seen += count;
             seen += count;
-            if provider == expected {
+            if provider == &expected {
                 on_expected += count;
             } else if provider == "CPUExecutionProvider" {
                 on_cpu += count;
             }
         }
+        // One line per model so a CPU fallback cannot hide behind the other.
+        diag!("{model} session: {session_seen} nodes {counts:?}");
     }
     if profiling_worked && seen > 0 {
         if on_expected == 0 {
