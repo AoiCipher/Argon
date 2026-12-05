@@ -127,6 +127,8 @@ pub struct WindowManager {
     pub(super) camera_modes: Vec<ModeInfo>,
     pub(super) mode_device: Option<u32>,
     pub(super) probing_modes: bool,
+    /// A background picker is open; do not open a second one.
+    pub(super) picking_background: bool,
 }
 
 /// Live camera data shared between the camera notify callback and the UI.
@@ -224,6 +226,7 @@ impl WindowManager {
             camera_modes: Vec::new(),
             mode_device: None,
             probing_modes: false,
+            picking_background: false,
         };
         if matches!(manager.ui.tab, Tab::Model | Tab::ModelSettings) {
             manager.refresh_models();

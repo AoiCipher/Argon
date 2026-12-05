@@ -549,6 +549,86 @@ impl WindowManager {
         }
     }
 
+    /// The shell dialog blocks its thread, so on Windows it runs off the event
+    /// loop; macOS requires the main thread for the dialog.
+    fn choose_background(&mut self) {
+        if self.picking_background {
+            return;
+        }
+        self.picking_background = true;
+        self.ui.background_message.clear();
+        let mut dialog = rfd::FileDialog::new()
+            .add_filter("Images", &["png", "jpeg", "jpg"])
+            .add_filter("Video", &["mp4"]);
+        if let Some(window) = &self.main_window {
+            dialog = dialog.set_parent(&**window);
+        }
+        #[cfg(windows)]
+        {
+            let proxy = self.proxy.clone();
+            std::thread::spawn(move || {
+                let picked = Self::pick_background(dialog);
+                let _ = proxy.send_event(UserEvent::BackgroundPicked(picked));
+            });
+        }
+        #[cfg(not(windows))]
+        {
+            self.picking_background = false;
+            self.apply_background(Self::pick_background(dialog));
+        }
+    }
+
+    /// The only timing signal a slow folder can produce: the shell stalls inside
+    /// `pick_file` and never says why.
+    fn pick_background(dialog: rfd::FileDialog) -> Option<PathBuf> {
+        let started = Instant::now();
+        let picked = dialog.pick_file();
+        match &picked {
+            Some(path) => diag!(
+                "background picker: picked {} from {} after {} ms",
+                path.display(),
+                path.parent()
+                    .map(|parent| parent.display().to_string())
+                    .unwrap_or_default(),
+                started.elapsed().as_millis()
+            ),
+            None => diag!(
+                "background picker: nothing picked after {} ms (cancelled, or the dialog failed to open)",
+                started.elapsed().as_millis()
+            ),
+        }
+        picked
+    }
+
+    /// Runs on the event loop thread: loading the image needs the GPU context.
+    pub(super) fn apply_background(&mut self, picked: Option<PathBuf>) {
+        let Some(path) = picked else {
+            return;
+        };
+        self.main_window().request_redraw();
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !matches!(ext.as_str(), "png" | "jpeg" | "jpg" | "mp4") {
+            self.ui.background_message =
+                "Unsupported file type. Choose png, jpeg, jpg, or mp4.".into();
+            return;
+        }
+        let path_str = path.display().to_string();
+        self.settings.settings.background.path = path_str.clone();
+        self.settings.persist();
+        if let Some(main) = self.main_id
+            && let Some(state) = self.windows.get_mut(&main)
+            && let Content::Model {
+                scene: Some(scene), ..
+            } = &mut state.content
+        {
+            scene.set_background(&self.ctx, &path_str);
+        }
+    }
+
     /// Apply the actions the UI produced this frame.
     pub(super) fn apply(&mut self, actions: Vec<UiAction>) {
         for action in actions {
@@ -946,39 +1026,7 @@ impl WindowManager {
                         Self::open_file_location(&root);
                     }
                 }
-                UiAction::ChooseBackground => {
-                    self.ui.background_message.clear();
-                    let picked = rfd::FileDialog::new()
-                        .add_filter("Images", &["png", "jpeg", "jpg"])
-                        .add_filter("Video", &["mp4"])
-                        .pick_file();
-                    if let Some(path) = picked {
-                        let ext = path
-                            .extension()
-                            .and_then(|e| e.to_str())
-                            .unwrap_or("")
-                            .to_ascii_lowercase();
-                        match ext.as_str() {
-                            "png" | "jpeg" | "jpg" | "mp4" => {
-                                let path_str = path.display().to_string();
-                                self.settings.settings.background.path = path_str.clone();
-                                self.settings.persist();
-                                if let Some(main) = self.main_id
-                                    && let Some(state) = self.windows.get_mut(&main)
-                                    && let Content::Model {
-                                        scene: Some(scene), ..
-                                    } = &mut state.content
-                                {
-                                    scene.set_background(&self.ctx, &path_str);
-                                }
-                            }
-                            _ => {
-                                self.ui.background_message =
-                                    "Unsupported file type. Choose png, jpeg, jpg, or mp4.".into();
-                            }
-                        }
-                    }
-                }
+                UiAction::ChooseBackground => self.choose_background(),
                 UiAction::ClearBackground => {
                     self.settings.settings.background.path.clear();
                     self.settings.persist();

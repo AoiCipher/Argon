@@ -283,6 +283,10 @@ impl ApplicationHandler<UserEvent> for WindowManager {
                     }
                 }
             }
+            UserEvent::BackgroundPicked(picked) => {
+                self.picking_background = false;
+                self.apply_background(picked);
+            }
             UserEvent::OpenWindow {
                 title,
                 size,
