@@ -73,7 +73,6 @@ pub enum UiAction {
     TryExpression(usize),
     ClearExpressions,
     SetExpressionSearch(String),
-    SetMouthShape(String),
     SetRunOn(usize),
     SetLandmarker(usize),
     RescanModels,
@@ -181,8 +180,6 @@ pub struct ExpressionSnapshot {
     pub clear_all_key: String,
     pub clear_all_error: String,
     pub search: String,
-    pub mouth_shape: String,
-    pub mouth_shape_available: bool,
 }
 
 /// Snapshot of the ONNX runtime switcher. Labels and selection come from the

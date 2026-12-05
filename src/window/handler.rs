@@ -6,7 +6,7 @@ use winit::{
     dpi::{LogicalSize, PhysicalPosition},
     event::WindowEvent,
     event_loop::{ActiveEventLoop, ControlFlow},
-    window::{Window, WindowId},
+    window::{Icon, Window, WindowId},
 };
 
 use crate::diag;
@@ -24,6 +24,15 @@ use super::startup::{preselect_saved, startup_model_path};
 const MAX_FRAME_DT: f32 = 0.1;
 /// Wake often enough to catch global key presses even when Argon is idle.
 const GLOBAL_KEY_POLL: Duration = Duration::from_millis(50);
+/// Window and taskbar icon, embedded so the build does not depend on the cwd.
+fn window_icon() -> Option<Icon> {
+    let image = image::load_from_memory(include_bytes!("../../assets/logo.png"))
+        .ok()?
+        .to_rgba8();
+    let (width, height) = image.dimensions();
+    Icon::from_rgba(image.into_raw(), width, height).ok()
+}
+
 /// Convert a configured frame rate into the interval used by the event loop.
 fn frame_interval(fps: u32) -> Duration {
     Duration::from_nanos(1_000_000_000 / u64::from(fps.max(1)))
@@ -76,7 +85,8 @@ impl ApplicationHandler<UserEvent> for WindowManager {
         event_loop.set_control_flow(ControlFlow::Wait);
         let attributes = Window::default_attributes()
             .with_title(&spec.title)
-            .with_inner_size(LogicalSize::new(spec.size.0, spec.size.1));
+            .with_inner_size(LogicalSize::new(spec.size.0, spec.size.1))
+            .with_window_icon(window_icon());
         let window = match event_loop.create_window(attributes) {
             Ok(window) => Arc::new(window),
             Err(error) => {
@@ -95,7 +105,7 @@ impl ApplicationHandler<UserEvent> for WindowManager {
             }
         };
         let path = spec.model_path.as_deref();
-        self.refresh_models();
+        self.refresh_models(false);
         let active_id = path.map(|path| {
             self.model_entries
                 .iter()
@@ -282,6 +292,10 @@ impl ApplicationHandler<UserEvent> for WindowManager {
                         self.main_window().request_redraw();
                     }
                 }
+            }
+            UserEvent::BackgroundPicked(picked) => {
+                self.picking_background = false;
+                self.apply_background(picked);
             }
             UserEvent::OpenWindow {
                 title,

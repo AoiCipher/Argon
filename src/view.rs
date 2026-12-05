@@ -4,6 +4,10 @@ pub const MIN_ZOOM: f32 = 0.5;
 pub const MAX_ZOOM: f32 = 4.0;
 pub const DEFAULT_ZOOM: f32 = 1.0;
 
+/// Model canvas scale at 1x. The transform and the pan clamp share it so the
+/// clamp stops where the drawn quad actually ends.
+pub const MODEL_MARGIN: f32 = 1.2;
+
 /// Clamp zoom to the allowed range.
 pub fn clamp_zoom(zoom: f32) -> f32 {
     zoom.clamp(MIN_ZOOM, MAX_ZOOM)
@@ -43,8 +47,15 @@ pub fn apply_pan(pan: (f32, f32), delta: (f32, f32), zoom: f32) -> (f32, f32) {
 }
 
 /// Clamp pan so the character cannot leave the window entirely.
-pub fn clamp_pan(pan: (f32, f32), _zoom: f32) -> (f32, f32) {
-    let limit = 2.0;
+pub fn clamp_pan(pan: (f32, f32), zoom: f32) -> (f32, f32) {
+    let zoom = if zoom.is_finite() && zoom > 0.0 {
+        zoom
+    } else {
+        DEFAULT_ZOOM
+    };
+    // The quad half-height is MODEL_MARGIN * zoom; add the window half (1.0)
+    // so its far edge can reach the opposite edge before the drag stops.
+    let limit = 1.0 + MODEL_MARGIN * zoom;
     (pan.0.clamp(-limit, limit), pan.1.clamp(-limit, limit))
 }
 
@@ -53,8 +64,10 @@ pub fn reset() -> (f32, (f32, f32)) {
     (DEFAULT_ZOOM, (0.0, 0.0))
 }
 
-/// Render target size: window physical size * zoom, capped by max render height, stepped.
-/// DPI is already included in physical window dimensions.
+/// Render target size: window physical size * zoom, capped by max render height.
+/// Both axes scale by the same factor so the target keeps the window aspect;
+/// otherwise the blit samples past the target and smears its border row or
+/// column into the window edges. DPI is already in the physical window size.
 pub fn target_render_size(
     window_w: u32,
     window_h: u32,
@@ -63,7 +76,7 @@ pub fn target_render_size(
 ) -> (u32, u32) {
     let window_w = window_w.max(1);
     let window_h = window_h.max(1);
-    let zoom = if zoom.is_finite() && zoom >= 1.0 {
+    let zoom = if zoom.is_finite() && zoom > 1.0 {
         zoom
     } else {
         1.0
@@ -71,26 +84,11 @@ pub fn target_render_size(
     if zoom <= 1.0 {
         return (window_w, window_h);
     }
-    let max_h = max_render_height.max(window_h);
-    let raw_h = ((window_h as f32) * zoom).round().max(window_h as f32);
-    let capped_h = raw_h.min(max_h as f32);
-    let aspect = window_w as f32 / window_h as f32;
-    let mut h = step_size(capped_h.round().max(1.0) as u32, 256).max(1);
-    if h > max_h {
-        h = (max_h / 256) * 256;
-    }
-    h = h.max(window_h);
-    let mut w = step_size(((h as f32) * aspect).round().max(1.0) as u32, 256).max(1);
-    if w < window_w {
-        w = window_w;
-    }
-    (w, h)
-}
-
-fn step_size(value: u32, step: u32) -> u32 {
-    let step = step.max(1);
-    let value = value.max(1);
-    value.div_ceil(step) * step
+    let cap_h = max_render_height.max(window_h) as f32;
+    let scale = zoom.min(cap_h / window_h as f32);
+    let w = ((window_w as f32) * scale).round() as u32;
+    let h = ((window_h as f32) * scale).round() as u32;
+    (w.max(window_w), h.max(window_h))
 }
 
 /// Debounces render-target size changes. Returns to window size immediately.

@@ -16,29 +16,6 @@ pub(crate) enum Vowel {
 }
 
 impl Vowel {
-    pub(crate) const ALL: [Vowel; 5] = [Vowel::A, Vowel::I, Vowel::U, Vowel::E, Vowel::O];
-
-    /// Stable settings/UI key.
-    pub(crate) fn key(self) -> &'static str {
-        match self {
-            Vowel::A => "a",
-            Vowel::I => "i",
-            Vowel::U => "u",
-            Vowel::E => "e",
-            Vowel::O => "o",
-        }
-    }
-
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Vowel::A => "A",
-            Vowel::I => "I",
-            Vowel::U => "U",
-            Vowel::E => "E",
-            Vowel::O => "O",
-        }
-    }
-
     pub(crate) fn parse(value: &str) -> Option<Self> {
         match value.to_ascii_lowercase().as_str() {
             "a" => Some(Vowel::A),

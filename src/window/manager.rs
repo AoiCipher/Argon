@@ -113,6 +113,7 @@ pub struct WindowManager {
     pub(super) asset_root: Option<PathBuf>,
     pub(super) model_entries: Vec<ModelEntry>,
     pub(super) landmarkers: Vec<LandmarkerEntry>,
+    pub(super) model_scan_fingerprint: u64,
     pub(super) model_slot: crate::ort::ModelSlot,
     pub(super) landmarker_loading: Option<String>,
     pub(super) landmarker_error: Option<String>,
@@ -127,6 +128,8 @@ pub struct WindowManager {
     pub(super) camera_modes: Vec<ModeInfo>,
     pub(super) mode_device: Option<u32>,
     pub(super) probing_modes: bool,
+    /// A background picker is open; do not open a second one.
+    pub(super) picking_background: bool,
 }
 
 /// Live camera data shared between the camera notify callback and the UI.
@@ -210,6 +213,7 @@ impl WindowManager {
             asset_root,
             model_entries: Vec::new(),
             landmarkers: Vec::new(),
+            model_scan_fingerprint: 0,
             model_slot,
             landmarker_loading: None,
             landmarker_error: None,
@@ -224,9 +228,10 @@ impl WindowManager {
             camera_modes: Vec::new(),
             mode_device: None,
             probing_modes: false,
+            picking_background: false,
         };
         if matches!(manager.ui.tab, Tab::Model | Tab::ModelSettings) {
-            manager.refresh_models();
+            manager.refresh_models(true);
         }
         Ok(manager)
     }
@@ -278,7 +283,11 @@ impl WindowManager {
 
     /// Rescan the resolved character folder. Called when the Model tab gains
     /// focus, not on every rendered frame.
-    pub(super) fn refresh_models(&mut self) {
+    pub(super) fn refresh_models(&mut self, force: bool) {
+        let fingerprint = self.model_scan_fingerprint();
+        if !force && fingerprint == self.model_scan_fingerprint {
+            return;
+        }
         let entries = self
             .asset_root
             .as_ref()
@@ -315,6 +324,69 @@ impl WindowManager {
                 crate::assets::scan::Entry::Rejected { .. } => None,
             })
             .collect();
+        self.model_scan_fingerprint = fingerprint;
+        crate::diag!("model-scan: rescanned character and landmarker folders");
+    }
+
+    fn model_scan_fingerprint(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        fn hash_dir(path: &std::path::Path, hasher: &mut std::collections::hash_map::DefaultHasher) {
+            let mut entries: Vec<_> = std::fs::read_dir(path)
+                .into_iter()
+                .flatten()
+                .filter_map(|entry| entry.ok())
+                .collect();
+            entries.sort_by_key(|entry| entry.file_name());
+            for entry in entries {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let meta = entry.metadata().ok();
+                let modified = meta
+                    .as_ref()
+                    .and_then(|meta| meta.modified().ok())
+                    .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_nanos())
+                    .unwrap_or(0);
+                let len = meta.as_ref().map(|meta| meta.len()).unwrap_or(0);
+                let is_dir = meta.as_ref().map(|meta| meta.is_dir()).unwrap_or(false);
+                name.hash(hasher);
+                modified.hash(hasher);
+                len.hash(hasher);
+                is_dir.hash(hasher);
+                if is_dir {
+                    // Character models live one level down.
+                    let mut children: Vec<_> = std::fs::read_dir(entry.path())
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|child| child.ok())
+                        .collect();
+                    children.sort_by_key(|child| child.file_name());
+                    for child in children {
+                        child.file_name().to_string_lossy().hash(hasher);
+                        let child_meta = child.metadata().ok();
+                        let child_modified = child_meta
+                            .as_ref()
+                            .and_then(|meta| meta.modified().ok())
+                            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map(|d| d.as_nanos())
+                            .unwrap_or(0);
+                        let child_len = child_meta.as_ref().map(|meta| meta.len()).unwrap_or(0);
+                        child_modified.hash(hasher);
+                        child_len.hash(hasher);
+                    }
+                }
+            }
+        }
+
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        for dir in ["character", "model"] {
+            let Some(root) = self.asset_root.as_ref() else {
+                dir.hash(&mut hasher);
+                continue;
+            };
+            dir.hash(&mut hasher);
+            hash_dir(&root.join(dir), &mut hasher);
+        }
+        hasher.finish()
     }
 
     /// A saved face model was not found at launch; the UI shows it until the

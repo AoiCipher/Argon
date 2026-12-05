@@ -23,16 +23,15 @@ fn host() -> ParamHost {
     let params = ids
         .into_iter()
         .enumerate()
-        .map(|(uid, id)| ParamInfo {
-            uid: uid as u32,
-            id: id.into(),
-            min: -30.0,
-            max: 30.0,
-            default: if id == "ParamEyeLOpen" || id == "ParamEyeROpen" {
-                1.0
-            } else {
-                0.0
-            },
+        .map(|(uid, id)| {
+            let eye = id == "ParamEyeLOpen" || id == "ParamEyeROpen";
+            ParamInfo {
+                uid: uid as u32,
+                id: id.into(),
+                min: if eye { 0.0 } else { -30.0 },
+                max: if eye { 2.0 } else { 30.0 },
+                default: if eye { 1.0 } else { 0.0 },
+            }
         })
         .collect();
     ParamHost::new(params)
@@ -101,6 +100,53 @@ fn auto_tracked_eyes_stay_at_their_neutral_default() {
     let right = h.registry().uid_of("ParamEyeROpen").unwrap();
     assert!((h.get(left) - 1.0).abs() < 0.001, "left {}", h.get(left));
     assert!((h.get(right) - 1.0).abs() < 0.001, "right {}", h.get(right));
+}
+
+#[test]
+fn detected_full_blink_closes_eyes_when_blink_is_off() {
+    let mapping = |input: &str, output: &str| crate::model::bundle::ParamMapping {
+        input: input.into(),
+        output: output.into(),
+        input_low: 0.0,
+        input_high: 1.0,
+        output_low: 0.0,
+        output_high: 1.0,
+        use_blinking: false,
+        use_breathing: false,
+        smoothing: 0,
+    };
+    let bundle = ModelBundle {
+        parameters: vec![
+            mapping("EyeOpenLeft", "ParamEyeLOpen"),
+            mapping("EyeOpenRight", "ParamEyeROpen"),
+        ],
+        ..ModelBundle::default()
+    };
+    let mut h = host();
+    let binding = TrackingBinding::new(&bundle, h.registry());
+    let mut blink = BlinkState::new(&bundle, h.registry());
+    // With blink off, a detected full blink comes from the raw tracking path.
+    let mut frame = frame();
+    frame.eye_open_left = 0.4;
+    frame.eye_open_right = 0.4;
+    let mut status = status(frame, 1.0);
+    status.raw[2] = 0.0;
+    status.raw[3] = 0.0;
+    drive_effects(
+        &mut h,
+        &binding,
+        &status,
+        &mut blink,
+        &mut MouthShapeState::default(),
+        &HashSet::new(),
+        0.0,
+        EffectModes::off(),
+        None,
+    );
+    let left = h.registry().uid_of("ParamEyeLOpen").unwrap();
+    let right = h.registry().uid_of("ParamEyeROpen").unwrap();
+    assert_eq!(h.get(left), 0.0, "detected full blink closes both eyes");
+    assert_eq!(h.get(right), 0.0, "both eyes close");
 }
 
 #[test]

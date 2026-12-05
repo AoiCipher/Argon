@@ -33,4 +33,5 @@ pub enum UserEvent {
         id: String,
         result: Result<(), String>,
     },
+    BackgroundPicked(Option<std::path::PathBuf>),
 }

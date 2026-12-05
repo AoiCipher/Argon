@@ -23,16 +23,15 @@ fn host(open_max: f32, form_max: f32) -> ParamHost {
 #[test]
 fn table_covers_all_five_vowels() {
     let expected = [
-        (Vowel::A, (0.85, 0.0)),
-        (Vowel::I, (0.25, 0.8)),
-        (Vowel::U, (0.2, -0.8)),
-        (Vowel::E, (0.5, 0.4)),
-        (Vowel::O, (0.6, -0.6)),
+        ("a", Vowel::A, (0.85, 0.0)),
+        ("i", Vowel::I, (0.25, 0.8)),
+        ("u", Vowel::U, (0.2, -0.8)),
+        ("e", Vowel::E, (0.5, 0.4)),
+        ("o", Vowel::O, (0.6, -0.6)),
     ];
-    assert_eq!(Vowel::ALL.len(), expected.len());
-    for (vowel, shape) in expected {
+    for (key, vowel, shape) in expected {
         assert_eq!(vowel.shape(), shape);
-        assert_eq!(Vowel::parse(vowel.key()), Some(vowel));
+        assert_eq!(Vowel::parse(key), Some(vowel));
     }
     assert_eq!(Vowel::parse("off"), None);
     assert_eq!(Vowel::parse(""), None);

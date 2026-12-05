@@ -394,15 +394,11 @@ struct BoundMapping {
 pub(crate) struct TrackingBinding {
     mappings: Vec<BoundMapping>,
     warnings: Vec<String>,
-    snap_eye_close: bool,
 }
 
 impl TrackingBinding {
     pub(crate) fn new(bundle: &ModelBundle, registry: &ParamRegistry) -> Self {
-        let mut binding = Self {
-            snap_eye_close: bundle.parameters.is_empty(),
-            ..Self::default()
-        };
+        let mut binding = Self::default();
         let mut warned_inputs = HashSet::new();
         for mapping in bundle.mappings() {
             if mapping.input.is_empty() {
@@ -563,13 +559,12 @@ impl TrackingBinding {
         let weight = weight.min(1.0);
         for mapping in &self.mappings {
             let index = mapping.input_index;
-            let closed = self.snap_eye_close
-                && (index == 2 || index == 3)
+            let closed = (index == 2 || index == 3)
                 && raw.get(index).copied().unwrap_or(1.0) <= eye_close_raw;
             let value = if closed {
-                mapping
-                    .output_low
-                    .clamp(mapping.output_min, mapping.output_max)
+                // A detected full blink writes the model's closed value, not the
+                // sidecar's lower output range, which can leave the eyes open.
+                mapping.output_min
             } else {
                 let mapped = map_range(
                     frame.value(index),
