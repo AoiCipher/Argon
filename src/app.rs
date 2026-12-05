@@ -248,6 +248,7 @@ fn start_camera_at_launch(
     if config.no_camera {
         return;
     }
+
     // Explicit --camera request wins over saved settings.
     if config.camera_requested {
         if let Err(error) = camera.start(ort::source::StartRequest {
@@ -264,9 +265,11 @@ fn start_camera_at_launch(
         }
         return;
     }
+
     if !camera_on {
         return;
     }
+
     let devices = match camera
         .list_devices()
         .recv_timeout(std::time::Duration::from_secs(5))
@@ -281,13 +284,9 @@ fn start_camera_at_launch(
             return;
         }
     };
-    let decision = settings::startup_decision(
-        false,
-        config.camera.index,
-        &saved_camera,
-        true,
-        &devices,
-    );
+
+    let decision =
+        settings::startup_decision(false, config.camera.index, &saved_camera, true, &devices);
     let index = match decision {
         settings::StartupDecision::Configured(index)
         | settings::StartupDecision::Restore(index) => index,
@@ -297,6 +296,7 @@ fn start_camera_at_launch(
         }
         settings::StartupDecision::Off => return,
     };
+
     if let Err(error) = camera.start(ort::source::StartRequest {
         index,
         width: config.camera.width,

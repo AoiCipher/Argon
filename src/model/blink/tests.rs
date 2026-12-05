@@ -103,7 +103,11 @@ fn blink_holds_the_closed_value_across_a_frame_step() {
     assert!(blink.factor() > 0.0, "still closing before the hold");
     // 30 fps lands at 0.52 of the duration, past the exact midpoint.
     blink.force_blink(duration * 0.52);
-    assert_eq!(blink.factor(), 0.0, "closed hold catches a skipped midpoint");
+    assert_eq!(
+        blink.factor(),
+        0.0,
+        "closed hold catches a skipped midpoint"
+    );
 }
 
 #[test]
@@ -120,7 +124,10 @@ fn blink_writes_the_parameter_minimum_when_it_is_not_zero() {
     h.begin_frame();
     blink.force_blink(BlinkTiming::default().duration * 0.5);
     blink.apply(&mut h, &HashSet::new(), |_| 1.0);
-    assert!((h.get(0) + 0.5).abs() < 1e-5, "closed value is the model minimum");
+    assert!(
+        (h.get(0) + 0.5).abs() < 1e-5,
+        "closed value is the model minimum"
+    );
 }
 
 #[test]

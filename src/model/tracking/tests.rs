@@ -493,11 +493,7 @@ fn blink_close_writes_the_model_minimum_not_the_mapping_low() {
     raw[2] = 0.0;
     h.begin_frame();
     binding.apply_with_eye_close(&frame, &mut h, 1.0, &raw, 0.10);
-    assert_eq!(
-        h.get(0),
-        0.0,
-        "full blink must ignore a sidecar low of 0.2"
-    );
+    assert_eq!(h.get(0), 0.0, "full blink must ignore a sidecar low of 0.2");
 }
 
 #[test]

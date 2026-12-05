@@ -330,7 +330,10 @@ impl WindowManager {
 
     fn model_scan_fingerprint(&self) -> u64 {
         use std::hash::{Hash, Hasher};
-        fn hash_dir(path: &std::path::Path, hasher: &mut std::collections::hash_map::DefaultHasher) {
+        fn hash_dir(
+            path: &std::path::Path,
+            hasher: &mut std::collections::hash_map::DefaultHasher,
+        ) {
             let mut entries: Vec<_> = std::fs::read_dir(path)
                 .into_iter()
                 .flatten()
