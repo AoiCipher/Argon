@@ -790,14 +790,6 @@ impl ModelScene {
         self.tracking.set(sample);
     }
 
-    pub(crate) fn set_mouth_shape(&mut self, value: &str) {
-        self.mouth_shape.parse(value);
-    }
-
-    pub(crate) fn mouth_shape_available(&self) -> bool {
-        self.mouth_shape.available()
-    }
-
     pub(crate) fn set_view(&mut self, zoom: f32, pan: (f32, f32)) {
         self.view_zoom = zoom;
         self.view_pan = pan;

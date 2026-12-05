@@ -4,7 +4,6 @@ use std::time::{Duration, Instant};
 
 use crate::diag;
 use crate::model::toggle_expression;
-use crate::model::vowel::Vowel;
 use crate::ort::service::{State, Status};
 use crate::settings::{Keybind, KeybindStore, LastCamera, SessionFile, Settings, settings_path};
 use crate::ui::{
@@ -287,15 +286,6 @@ impl WindowManager {
         } else {
             Vec::new()
         };
-        let mouth_shape_available = self
-            .main_id
-            .and_then(|main| self.windows.get(&main))
-            .is_some_and(|state| match &state.content {
-                Content::Model {
-                    scene: Some(scene), ..
-                } => scene.mouth_shape_available(),
-                _ => false,
-            });
         ExpressionSnapshot {
             model,
             rows,
@@ -309,9 +299,6 @@ impl WindowManager {
             clear_all_key: self.settings.keybinds.clear_all().label(),
             clear_all_error: state.clear_all_error.clone(),
             search: state.expression_search.clone(),
-            mouth_shape: Vowel::parse(&self.settings.settings.effects.mouth_shape)
-                .map_or_else(|| "off".to_owned(), |vowel| vowel.key().to_owned()),
-            mouth_shape_available,
         }
     }
 
@@ -828,19 +815,6 @@ impl WindowManager {
                     self.ui.clear_all_error.clear();
                 }
                 UiAction::SetExpressionSearch(search) => self.ui.expression_search = search,
-                UiAction::SetMouthShape(value) => {
-                    self.settings.settings.effects.mouth_shape = value.clone();
-                    self.settings.persist();
-                    if let Some(main) = self.main_id
-                        && let Some(state) = self.windows.get_mut(&main)
-                        && let Content::Model {
-                            scene: Some(scene), ..
-                        } = &mut state.content
-                    {
-                        scene.set_mouth_shape(&value);
-                    }
-                    self.main_window().request_redraw();
-                }
                 UiAction::TryExpression(position) => {
                     let Some((_, file)) = self.expression_row(position) else {
                         continue;
