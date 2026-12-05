@@ -23,7 +23,7 @@ fn host(open_max: f32, form_max: f32) -> ParamHost {
 #[test]
 fn table_covers_all_five_vowels() {
     let expected = [
-        (Vowel::A, (0.9, 0.0)),
+        (Vowel::A, (0.85, 0.0)),
         (Vowel::I, (0.25, 0.8)),
         (Vowel::U, (0.2, -0.8)),
         (Vowel::E, (0.5, 0.4)),

@@ -53,7 +53,7 @@ impl Vowel {
     /// `(mouth open, mouth form)` targets for this vowel.
     pub(crate) fn shape(self) -> (f32, f32) {
         match self {
-            Vowel::A => (0.9, 0.0),
+            Vowel::A => (0.85, 0.0),
             Vowel::I => (0.25, 0.8),
             Vowel::U => (0.2, -0.8),
             Vowel::E => (0.5, 0.4),
