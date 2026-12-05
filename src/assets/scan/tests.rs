@@ -77,9 +77,9 @@ fn character_picture_accepts_jpeg() {
 #[test]
 fn thumbnail_never_falls_back_to_model_textures() {
     let base = temp_base("thumbnail");
-    let dir = base.join("cheetah");
+    let dir = base.join("sample-a");
     std::fs::create_dir_all(dir.join("textures")).unwrap();
-    let marker = dir.join("cheetah.model3.json");
+    let marker = dir.join("sample-a.model3.json");
     std::fs::write(
         &marker,
         r#"{"FileReferences":{"Textures":["textures/texture_00.png"]}}"#,
@@ -100,7 +100,7 @@ fn character_scan_accepts_one_marker_and_rejects_bad_ones() {
     std::fs::write(base.join("many/a.model3.json"), b"{}").unwrap();
     std::fs::write(base.join("many/b.model3.json"), b"{}").unwrap();
     std::fs::create_dir_all(base.join("named-after-model")).unwrap();
-    std::fs::write(base.join("named-after-model/hiyori.model3.json"), b"{}").unwrap();
+    std::fs::write(base.join("named-after-model/sample-b.model3.json"), b"{}").unwrap();
 
     let entries = scan_characters(&base);
     assert_eq!(entries.len(), 4);
@@ -128,7 +128,7 @@ fn character_scan_accepts_one_marker_and_rejects_bad_ones() {
         Entry::Valid {
             id: "named-after-model".into(),
             display_name: "named-after-model".into(),
-            path: base.join("named-after-model/hiyori.model3.json"),
+            path: base.join("named-after-model/sample-b.model3.json"),
         }
     );
     std::fs::remove_dir_all(&base).ok();

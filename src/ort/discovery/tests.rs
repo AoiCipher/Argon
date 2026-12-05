@@ -62,7 +62,7 @@ fn scan_lists_root_and_one_level_children_sorted_by_label() {
     let root = temp_base("layout");
     write_pair(&root, "root.onnx");
     write_pair(&root.join("zeta"), "zeta.onnx");
-    write_pair(&root.join("hiyori"), "hiyori.onnx");
+    write_pair(&root.join("other model"), "other model.onnx");
     std::fs::create_dir_all(root.join("empty")).unwrap();
     std::fs::create_dir_all(root.join("deep/nested")).unwrap();
     std::fs::write(root.join("deep/nested/ignored.onnx"), landmarker_model(256)).unwrap();
@@ -72,7 +72,10 @@ fn scan_lists_root_and_one_level_children_sorted_by_label() {
     assert_eq!(
         valid_ids(&entries),
         vec![
-            ("hiyori/hiyori.onnx".into(), "hiyori / hiyori.onnx".into()),
+            (
+                "other model/other model.onnx".into(),
+                "other model / other model.onnx".into()
+            ),
             ("root.onnx".into(), "root.onnx".into()),
             ("zeta/zeta.onnx".into(), "zeta / zeta.onnx".into()),
         ]
@@ -97,9 +100,9 @@ fn scan_lists_root_and_one_level_children_sorted_by_label() {
     assert_eq!(
         entries[0],
         Entry::Valid {
-            id: "hiyori/hiyori.onnx".into(),
-            display_name: "hiyori / hiyori.onnx".into(),
-            path: root.join("hiyori/hiyori.onnx"),
+            id: "other model/other model.onnx".into(),
+            display_name: "other model / other model.onnx".into(),
+            path: root.join("other model/other model.onnx"),
         }
     );
     std::fs::remove_dir_all(&root).ok();
@@ -108,15 +111,18 @@ fn scan_lists_root_and_one_level_children_sorted_by_label() {
 #[test]
 fn scan_keeps_duplicate_file_names_distinct_by_folder() {
     let root = temp_base("duplicate");
-    write_pair(&root, "hiyori.onnx");
-    write_pair(&root.join("hiyori"), "hiyori.onnx");
+    write_pair(&root, "other model.onnx");
+    write_pair(&root.join("other model"), "other model.onnx");
 
     let entries = scan(&root);
     assert_eq!(
         valid_ids(&entries),
         vec![
-            ("hiyori/hiyori.onnx".into(), "hiyori / hiyori.onnx".into()),
-            ("hiyori.onnx".into(), "hiyori.onnx".into()),
+            (
+                "other model/other model.onnx".into(),
+                "other model / other model.onnx".into()
+            ),
+            ("other model.onnx".into(), "other model.onnx".into()),
         ]
     );
     std::fs::remove_dir_all(&root).ok();
@@ -184,9 +190,15 @@ fn verify_file_rejects_a_detector_or_a_landmarker_without_a_detector() {
 #[test]
 fn relative_ids_use_forward_slashes_on_every_platform() {
     assert_eq!(relative_id(None, "a.onnx"), "a.onnx");
-    assert_eq!(relative_id(Some("hiyori"), "a.onnx"), "hiyori/a.onnx");
+    assert_eq!(
+        relative_id(Some("other model"), "a.onnx"),
+        "other model/a.onnx"
+    );
     assert_eq!(relative_label(None, "a.onnx"), "a.onnx");
-    assert_eq!(relative_label(Some("hiyori"), "a.onnx"), "hiyori / a.onnx");
+    assert_eq!(
+        relative_label(Some("other model"), "a.onnx"),
+        "other model / a.onnx"
+    );
 }
 
 // Minimal ONNX protobuf writer: enough for ort to load metadata without inference.

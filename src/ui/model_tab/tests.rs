@@ -4,8 +4,8 @@ use crate::ui::ModelInfo;
 fn models(active: Option<&str>, selected: Option<usize>) -> ModelSnapshot {
     ModelSnapshot {
         items: vec![ModelInfo {
-            id: "NaraXZ".into(),
-            name: "Nara XZ".into(),
+            id: "sample-c".into(),
+            name: "sample c".into(),
             ..Default::default()
         }],
         selected,
@@ -34,7 +34,7 @@ fn render_button_labels_follow_the_selected_model() {
         "Render model"
     );
     assert_eq!(
-        render_label(&models(Some("NaraXZ"), Some(0)), Some(0)),
+        render_label(&models(Some("sample-c"), Some(0)), Some(0)),
         "Unrender model"
     );
 }

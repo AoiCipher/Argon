@@ -85,7 +85,7 @@ fn paths_and_ids_keep_their_exact_spaces() {
             "character.model_path",
             "  models/avatar model  .model3.json  ",
         ),
-        ("character.id", " cheetah  vtuber "),
+        ("character.id", " sample  character "),
         ("character.landmarker_id", " mediapipe "),
         ("character.assets_root", " C:\\my assets\\ "),
     ]);
@@ -93,7 +93,7 @@ fn paths_and_ids_keep_their_exact_spaces() {
         config.model_path.as_deref(),
         Some("  models/avatar model  .model3.json  ")
     );
-    assert_eq!(config.character_id.as_deref(), Some(" cheetah  vtuber "));
+    assert_eq!(config.character_id.as_deref(), Some(" sample  character "));
     assert_eq!(config.landmarker_id.as_deref(), Some(" mediapipe "));
     assert_eq!(config.assets_root.as_deref(), Some(" C:\\my assets\\ "));
     assert!(warnings.is_empty(), "{warnings:?}");

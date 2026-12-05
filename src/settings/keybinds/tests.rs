@@ -14,17 +14,17 @@ fn trigger_defaults_find_the_owner_and_can_move_a_key() {
     let first = Keybind::from_trigger("N1", 0);
     let second = Keybind::from_trigger("", 4);
     let mut defaults = BTreeMap::new();
-    defaults.insert(key_id("NaraXZ", "a.exp3.json"), first.clone());
-    defaults.insert(key_id("NaraXZ", "b.exp3.json"), second);
+    defaults.insert(key_id("sample-c", "a.exp3.json"), first.clone());
+    defaults.insert(key_id("sample-c", "b.exp3.json"), second);
     let mut store = KeybindStore::load(BTreeMap::new(), None);
     store.rebuild_owners_with(&defaults);
     assert_eq!(
-        store.conflict("NaraXZ", "b.exp3.json", &first),
-        Some(("NaraXZ".into(), "a.exp3.json".into()))
+        store.conflict("sample-c", "b.exp3.json", &first),
+        Some(("sample-c".into(), "a.exp3.json".into()))
     );
     assert!(
         store
-            .set("NaraXZ", "b.exp3.json", &first, &defaults)
+            .set("sample-c", "b.exp3.json", &first, &defaults)
             .is_err()
     );
     let custom = Keybind {
@@ -34,29 +34,29 @@ fn trigger_defaults_find_the_owner_and_can_move_a_key() {
         shift: false,
     };
     store
-        .set("NaraXZ", "b.exp3.json", &custom, &defaults)
+        .set("sample-c", "b.exp3.json", &custom, &defaults)
         .unwrap();
-    assert_eq!(store.binding("NaraXZ", "b.exp3.json", &defaults), custom);
-    assert_eq!(store.binding("NaraXZ", "a.exp3.json", &defaults), first);
+    assert_eq!(store.binding("sample-c", "b.exp3.json", &defaults), custom);
+    assert_eq!(store.binding("sample-c", "a.exp3.json", &defaults), first);
 
     // Moving a key off a default row must disable that default, not just
     // delete an override that was never written.
     store
-        .set("NaraXZ", "a.exp3.json", &Keybind::default(), &defaults)
+        .set("sample-c", "a.exp3.json", &Keybind::default(), &defaults)
         .unwrap();
     assert!(
         store
-            .set("NaraXZ", "b.exp3.json", &first, &defaults)
+            .set("sample-c", "b.exp3.json", &first, &defaults)
             .is_ok()
     );
-    assert_eq!(store.binding("NaraXZ", "b.exp3.json", &defaults), first);
+    assert_eq!(store.binding("sample-c", "b.exp3.json", &defaults), first);
     assert_eq!(
-        store.binding("NaraXZ", "a.exp3.json", &defaults),
+        store.binding("sample-c", "a.exp3.json", &defaults),
         Keybind::default()
     );
     assert_eq!(
         store.owner(&first),
-        Some(("NaraXZ".into(), "b.exp3.json".into()))
+        Some(("sample-c".into(), "b.exp3.json".into()))
     );
 }
 
@@ -64,12 +64,12 @@ fn trigger_defaults_find_the_owner_and_can_move_a_key() {
 fn duplicate_defaults_flag_both_rows() {
     let key = Keybind::from_trigger("N2", 0);
     let mut defaults = BTreeMap::new();
-    defaults.insert(key_id("NaraXZ", "a.exp3.json"), key.clone());
-    defaults.insert(key_id("NaraXZ", "b.exp3.json"), key.clone());
+    defaults.insert(key_id("sample-c", "a.exp3.json"), key.clone());
+    defaults.insert(key_id("sample-c", "b.exp3.json"), key.clone());
     let mut store = KeybindStore::load(BTreeMap::new(), None);
     store.rebuild_owners_with(&defaults);
-    assert_eq!(store.conflicts("NaraXZ", "a.exp3.json", &key).len(), 1);
-    assert_eq!(store.conflicts("NaraXZ", "b.exp3.json", &key).len(), 1);
+    assert_eq!(store.conflicts("sample-c", "a.exp3.json", &key).len(), 1);
+    assert_eq!(store.conflicts("sample-c", "b.exp3.json", &key).len(), 1);
 }
 
 #[test]
@@ -115,7 +115,7 @@ fn bare_modifiers_are_not_captured_or_parsed() {
 fn global_poll_emits_each_press_once() {
     let key = Keybind::parse("Ctrl+K").unwrap();
     let mut defaults = BTreeMap::new();
-    defaults.insert(key_id("NaraXZ", "a.exp3.json"), key.clone());
+    defaults.insert(key_id("sample-c", "a.exp3.json"), key.clone());
     let mut store = KeybindStore::load(BTreeMap::new(), None);
     store.rebuild_owners_with(&defaults);
     let pressed = HashSet::from(["Ctrl+K".to_owned()]);
