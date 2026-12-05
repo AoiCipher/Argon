@@ -4,6 +4,10 @@ pub const MIN_ZOOM: f32 = 0.5;
 pub const MAX_ZOOM: f32 = 4.0;
 pub const DEFAULT_ZOOM: f32 = 1.0;
 
+/// Model canvas scale at 1x. The transform and the pan clamp share it so the
+/// clamp stops where the drawn quad actually ends.
+pub const MODEL_MARGIN: f32 = 1.2;
+
 /// Clamp zoom to the allowed range.
 pub fn clamp_zoom(zoom: f32) -> f32 {
     zoom.clamp(MIN_ZOOM, MAX_ZOOM)
@@ -43,8 +47,15 @@ pub fn apply_pan(pan: (f32, f32), delta: (f32, f32), zoom: f32) -> (f32, f32) {
 }
 
 /// Clamp pan so the character cannot leave the window entirely.
-pub fn clamp_pan(pan: (f32, f32), _zoom: f32) -> (f32, f32) {
-    let limit = 2.0;
+pub fn clamp_pan(pan: (f32, f32), zoom: f32) -> (f32, f32) {
+    let zoom = if zoom.is_finite() && zoom > 0.0 {
+        zoom
+    } else {
+        DEFAULT_ZOOM
+    };
+    // The quad half-height is MODEL_MARGIN * zoom; add the window half (1.0)
+    // so its far edge can reach the opposite edge before the drag stops.
+    let limit = 1.0 + MODEL_MARGIN * zoom;
     (pan.0.clamp(-limit, limit), pan.1.clamp(-limit, limit))
 }
 

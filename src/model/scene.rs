@@ -433,7 +433,8 @@ impl ModelScene {
 
     /// Model-to-clip transform for a given viewport size. Ayagami renders the
     /// canvas into [-1,1] and flips Y internally (ayagami-render renderer.rs:959),
-    /// so this is the renderer demo's letterbox fit; 1.2 leaves a small margin.
+    /// so this is the renderer demo's letterbox fit; MODEL_MARGIN leaves a
+    /// small margin and is shared with the pan clamp.
     fn transform(width: u32, height: u32) -> Result<Affine2, Box<dyn Error>> {
         if width == 0 || height == 0 {
             return Err(std::io::Error::other("viewport size is zero").into());
@@ -443,7 +444,7 @@ impl ModelScene {
         } else {
             vec2(1.0, width as f32 / height as f32)
         };
-        Ok(Affine2::from_scale(1.2 * aspect))
+        Ok(Affine2::from_scale(crate::view::MODEL_MARGIN * aspect))
     }
 
     /// Record one frame (model drive + mask passes + draw) into a new encoder
