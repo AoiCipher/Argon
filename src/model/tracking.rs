@@ -539,7 +539,6 @@ impl TrackingBinding {
     }
 
     /// Add each channel's neutral-relative delta to the parameter's base.
-    #[cfg(test)]
     pub(crate) fn apply(&self, frame: &TrackingFrame, host: &mut ParamHost, weight: f32) {
         self.apply_with_eye_close(frame, host, weight, &[1.0; 12], f32::NEG_INFINITY);
     }

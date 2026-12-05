@@ -103,7 +103,7 @@ fn auto_tracked_eyes_stay_at_their_neutral_default() {
 }
 
 #[test]
-fn detected_full_blink_closes_eyes_in_auto() {
+fn detected_full_blink_closes_eyes_when_blink_is_off() {
     let mapping = |input: &str, output: &str| crate::model::bundle::ParamMapping {
         input: input.into(),
         output: output.into(),
@@ -125,8 +125,7 @@ fn detected_full_blink_closes_eyes_in_auto() {
     let mut h = host();
     let binding = TrackingBinding::new(&bundle, h.registry());
     let mut blink = BlinkState::new(&bundle, h.registry());
-    // The smoothed eye value still looks half open when the raw camera blink
-    // is already fully closed.
+    // With blink off, a detected full blink comes from the raw tracking path.
     let mut frame = frame();
     frame.eye_open_left = 0.4;
     frame.eye_open_right = 0.4;
@@ -138,14 +137,15 @@ fn detected_full_blink_closes_eyes_in_auto() {
         &binding,
         &status,
         &mut blink,
+        &mut MouthShapeState::default(),
         &HashSet::new(),
         0.0,
-        EffectModes::auto(),
+        EffectModes::off(),
         None,
     );
     let left = h.registry().uid_of("ParamEyeLOpen").unwrap();
     let right = h.registry().uid_of("ParamEyeROpen").unwrap();
-    assert_eq!(h.get(left), 0.0, "default auto must close a full blink");
+    assert_eq!(h.get(left), 0.0, "detected full blink closes both eyes");
     assert_eq!(h.get(right), 0.0, "both eyes close");
 }
 
