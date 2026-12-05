@@ -1,16 +1,5 @@
 use super::*;
 
-fn temp_base(name: &str) -> PathBuf {
-    let unique = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    std::env::temp_dir().join(format!(
-        "argon-discovery-{name}-{}-{unique}",
-        std::process::id()
-    ))
-}
-
 fn detector_model(size: u32) -> Vec<u8> {
     let anchors =
         (size as i64 / 8) * (size as i64 / 8) * 2 + (size as i64 / 16) * (size as i64 / 16) * 6;
@@ -59,7 +48,8 @@ fn valid_ids(entries: &[Entry]) -> Vec<(String, String)> {
 
 #[test]
 fn scan_lists_root_and_one_level_children_sorted_by_label() {
-    let root = temp_base("layout");
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_path_buf();
     write_pair(&root, "root.onnx");
     write_pair(&root.join("zeta"), "zeta.onnx");
     write_pair(&root.join("other model"), "other model.onnx");
@@ -105,12 +95,12 @@ fn scan_lists_root_and_one_level_children_sorted_by_label() {
             path: root.join("other model/other model.onnx"),
         }
     );
-    std::fs::remove_dir_all(&root).ok();
 }
 
 #[test]
 fn scan_keeps_duplicate_file_names_distinct_by_folder() {
-    let root = temp_base("duplicate");
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_path_buf();
     write_pair(&root, "other model.onnx");
     write_pair(&root.join("other model"), "other model.onnx");
 
@@ -125,12 +115,12 @@ fn scan_keeps_duplicate_file_names_distinct_by_folder() {
             ("other model.onnx".into(), "other model.onnx".into()),
         ]
     );
-    std::fs::remove_dir_all(&root).ok();
 }
 
 #[test]
 fn scan_ignores_deep_files_and_non_onnx_files() {
-    let root = temp_base("depth");
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_path_buf();
     std::fs::create_dir_all(root.join("two/deep")).unwrap();
     std::fs::write(root.join("two/deep/model.onnx"), landmarker_model(256)).unwrap();
     std::fs::write(root.join("two/detector.onnx"), detector_model(128)).unwrap();
@@ -144,20 +134,20 @@ fn scan_ignores_deep_files_and_non_onnx_files() {
             .iter()
             .all(|entry| matches!(entry, Entry::Rejected { .. }))
     );
-    std::fs::remove_dir_all(&root).ok();
 }
 
 #[test]
 fn scan_empty_root_has_no_entries() {
-    let root = temp_base("empty-root");
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_path_buf();
     std::fs::create_dir_all(&root).unwrap();
     assert!(scan(&root).is_empty());
-    std::fs::remove_dir_all(&root).ok();
 }
 
 #[test]
 fn verify_file_pairs_the_selected_landmarker_with_its_own_detector() {
-    let root = temp_base("verify");
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_path_buf();
     write_pair(&root.join("first"), "first.onnx");
     write_pair(&root.join("second"), "second.onnx");
 
@@ -167,12 +157,12 @@ fn verify_file_pairs_the_selected_landmarker_with_its_own_detector() {
     assert_eq!(files.mesh_path, root.join("second/second.onnx"));
     assert_eq!(files.detect_size, (128, 128));
     assert_eq!(files.mesh_size, (256, 256));
-    std::fs::remove_dir_all(&root).ok();
 }
 
 #[test]
 fn verify_file_rejects_a_detector_or_a_landmarker_without_a_detector() {
-    let root = temp_base("verify-reject");
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_path_buf();
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("detector.onnx"), detector_model(128)).unwrap();
 
@@ -184,7 +174,6 @@ fn verify_file_rejects_a_detector_or_a_landmarker_without_a_detector() {
     std::fs::remove_file(root.join("detector.onnx")).unwrap();
     let error = verify_file(env, &root.join("mesh.onnx")).err().unwrap();
     assert!(error.contains("no detector model in folder"), "{error}");
-    std::fs::remove_dir_all(&root).ok();
 }
 
 #[test]
@@ -307,7 +296,8 @@ fn classify_bytes(bytes: &[u8], name: &str, dir: &Path) -> String {
 
 #[test]
 fn rejects_a_valid_onnx_with_the_wrong_input_rank() {
-    let base = temp_base("rank");
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().to_path_buf();
     let bytes = onnx_model(
         ("input", vec![Some(1), Some(3), Some(4)]),
         &[("output", vec![Some(1), Some(3), Some(4)])],
@@ -318,12 +308,12 @@ fn rejects_a_valid_onnx_with_the_wrong_input_rank() {
         reason.contains("is not NCHW with 3 channels"),
         "unexpected reason: {reason}"
     );
-    std::fs::remove_dir_all(&base).ok();
 }
 
 #[test]
 fn rejects_a_detector_with_a_mismatched_anchor_count() {
-    let base = temp_base("anchors");
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().to_path_buf();
     let bytes = onnx_model(
         ("input", vec![Some(1), Some(3), Some(128), Some(128)]),
         &[
@@ -338,5 +328,4 @@ fn rejects_a_detector_with_a_mismatched_anchor_count() {
         "unexpected reason: {reason}"
     );
     assert!(reason.contains("[1, 100]"), "unexpected reason: {reason}");
-    std::fs::remove_dir_all(&base).ok();
 }

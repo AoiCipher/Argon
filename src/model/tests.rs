@@ -18,8 +18,9 @@ fn inspect_finds_model3_in_a_folder() {
 
 #[test]
 fn inspect_handles_spaces_and_missing_sidecars() {
-    let dir = std::env::temp_dir().join("argon inspect スペース folder");
-    let _ = std::fs::create_dir_all(&dir);
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("argon inspect スペース folder");
+    std::fs::create_dir_all(&dir).unwrap();
     let model3 = dir.join("empty.model3.json");
     std::fs::write(
         &model3,
@@ -34,8 +35,6 @@ fn inspect_handles_spaces_and_missing_sidecars() {
 
     inspect_model(&dir).expect("missing sidecars still exit ok");
     inspect_model(&no_marker).expect("folder without a marker still exits ok");
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

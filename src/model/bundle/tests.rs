@@ -63,8 +63,8 @@ fn sidecar_mappings_never_gain_inferred_rows() {
 
 #[test]
 fn expressions_and_pose_are_read_from_file_references() {
-    let dir = std::env::temp_dir().join("argon-bundle-file-references");
-    let _ = std::fs::create_dir_all(&dir);
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
     let path = dir.join("exp.model3.json");
     std::fs::write(
             &path,
@@ -97,13 +97,12 @@ fn expressions_and_pose_are_read_from_file_references() {
     assert_eq!(bundle.pose.as_deref(), Some("pose.motion3.json"));
     assert_eq!(bundle.pose_keyed_params, ["ParamBodyAngleZ"]);
     assert!(bundle.warnings.is_empty(), "{:?}", bundle.warnings);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn missing_sidecars_are_empty_not_fatal() {
-    let dir = std::env::temp_dir().join("argon-bundle-missing-sidecars");
-    let _ = std::fs::create_dir_all(&dir);
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
     let path = dir.join("empty.model3.json");
     std::fs::write(
         &path,
@@ -114,7 +113,6 @@ fn missing_sidecars_are_empty_not_fatal() {
     assert!(bundle.parameters.is_empty());
     assert_eq!(bundle.mappings().len(), 12);
     assert!(bundle.motions.is_empty());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
