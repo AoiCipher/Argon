@@ -228,7 +228,7 @@ pub(crate) fn run(settings: Settings, raw_args: Vec<String>) -> Result<(), Box<d
     if debug && tracking_metrics {
         wm.enable_tracking_metrics();
     }
-    start_camera_at_launch(&camera, &config, &mut wm, saved_camera, camera_on)?;
+    start_camera_at_launch(&camera, &config, &mut wm, saved_camera, camera_on);
 
     let result = event_loop.run_app(&mut wm);
     if !wm.camera_shutdown_attempted() {
@@ -244,22 +244,48 @@ fn start_camera_at_launch(
     wm: &mut WindowManager,
     saved_camera: settings::LastCamera,
     camera_on: bool,
-) -> Result<(), Box<dyn Error>> {
-    if !config.camera_enabled() {
-        return Ok(());
+) {
+    if config.no_camera {
+        return;
     }
-    // Read the device list so the saved camera is matched by identity, not index.
-    let devices = camera
+    // Explicit --camera request wins over saved settings.
+    if config.camera_requested {
+        if let Err(error) = camera.start(ort::source::StartRequest {
+            index: config.camera.index,
+            width: config.camera.width,
+            height: config.camera.height,
+            fps: config.camera.fps,
+            format: config.camera.format.clone(),
+        }) {
+            crate::diag!(
+                "camera: auto-start failed for requested index {}: {error}",
+                config.camera.index
+            );
+        }
+        return;
+    }
+    if !camera_on {
+        return;
+    }
+    let devices = match camera
         .list_devices()
         .recv_timeout(std::time::Duration::from_secs(5))
-        .map_err(|error| error.to_string())
-        .and_then(|inner| inner)
-        .unwrap_or_default();
+    {
+        Ok(Ok(devices)) => devices,
+        Ok(Err(error)) => {
+            crate::diag!("camera: auto-start device list failed: {error}");
+            return;
+        }
+        Err(error) => {
+            crate::diag!("camera: auto-start device list timed out: {error}");
+            return;
+        }
+    };
     let decision = settings::startup_decision(
-        config.no_camera,
+        false,
         config.camera.index,
         &saved_camera,
-        camera_on,
+        true,
         &devices,
     );
     let index = match decision {
@@ -267,16 +293,17 @@ fn start_camera_at_launch(
         | settings::StartupDecision::Restore(index) => index,
         settings::StartupDecision::Missing => {
             wm.note_saved_camera_missing();
-            return Ok(());
+            return;
         }
-        settings::StartupDecision::Off => return Ok(()),
+        settings::StartupDecision::Off => return,
     };
-    camera.start(ort::source::StartRequest {
+    if let Err(error) = camera.start(ort::source::StartRequest {
         index,
         width: config.camera.width,
         height: config.camera.height,
         fps: config.camera.fps,
         format: config.camera.format.clone(),
-    })?;
-    Ok(())
+    }) {
+        crate::diag!("camera: auto-start failed for index {index}: {error}");
+    }
 }
