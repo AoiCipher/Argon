@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "Argon"
-version = "0.1.2-rc.4"
+version = "0.2.0-rc.0"
 dependencies = [
  "ayagami",
  "ayagami-render",
