@@ -53,6 +53,7 @@ ort = { version = "2.0.0-rc.15", features = ["coreml"] }
 
 [dev-dependencies]
 tempfile = "3"
+dotenvy = "0.15"
 
 # Startup CPU/RAM is dominated by dependency code (PNG decode, moc3 math, wgpu);
 # keep it optimized even for `cargo run` debug builds.

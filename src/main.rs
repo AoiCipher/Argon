@@ -16,6 +16,9 @@ pub mod ui;
 pub mod view;
 pub mod window;
 
+#[cfg(test)]
+mod test_support;
+
 use std::error::Error;
 use std::path::PathBuf;
 
