@@ -1,6 +1,20 @@
 use super::*;
 use ayagami_render::ParamInfo;
 
+#[test]
+fn background_shaders_parse_and_validate() {
+    for (label, source) in [("rgba", BG_SHADER), ("yuv", VIDEO_BG_SHADER)] {
+        let module = wgpu::naga::front::wgsl::parse_str(source)
+            .unwrap_or_else(|error| panic!("{label} shader does not parse: {error:?}"));
+        wgpu::naga::valid::Validator::new(
+            wgpu::naga::valid::ValidationFlags::all(),
+            wgpu::naga::valid::Capabilities::all(),
+        )
+        .validate(&module)
+        .unwrap_or_else(|error| panic!("{label} shader is invalid: {error:?}"));
+    }
+}
+
 fn test_host() -> ParamHost {
     ParamHost::new(vec![
         ParamInfo {
