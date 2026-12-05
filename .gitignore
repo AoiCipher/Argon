@@ -3,7 +3,6 @@
 /perf/
 settings.toml
 /assets/character/*
-!/assets/character/.gitkeep
 /assets/model/*
-!/assets/model/.gitkeep
 /logs/
+/assets/background-test/*

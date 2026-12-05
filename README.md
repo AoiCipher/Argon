@@ -1,6 +1,8 @@
-<div align="center">
-
-<img src="assets/logo.png" width="96" alt="Argon logo" />
+<div align="center"> 
+    <h3>
+        <a href="README-ID.md">🇮🇩 Dokumentasi tersedia dalam Bahasa Indonesia: README.id.md</a>
+    </h3> 
+    <img src="assets/logo.png" width="96" alt="Argon logo" />
 
 # Argon
 
@@ -37,13 +39,13 @@ Download the latest release from the [releases page](https://github.com/AoiCiphe
 
 Pick the archive that matches your computer and graphics card:
 
-| Your computer | Pick |
-| --- | --- |
-| Windows with an NVIDIA card | the CUDA Windows build (`cuda-windows`) |
+| Your computer                       | Pick                                            |
+| ----------------------------------- | ----------------------------------------------- |
+| Windows with an NVIDIA card         | the CUDA Windows build (`cuda-windows`)         |
 | Windows with AMD, Intel, or no card | the DirectML Windows build (`directml-windows`) |
-| Linux with an NVIDIA card | the CUDA Linux build (`cuda-linux`) |
-| Linux with AMD, Intel, or no card | the CPU Linux build (`cpu-linux`) |
-| macOS on Apple Silicon | the CoreML macOS build (`coreml-macos-aarch64`) |
+| Linux with an NVIDIA card           | the CUDA Linux build (`cuda-linux`)             |
+| Linux with AMD, Intel, or no card   | the CPU Linux build (`cpu-linux`)               |
+| macOS on Apple Silicon              | the CoreML macOS build (`coreml-macos-aarch64`) |
 
 macOS builds are for Apple Silicon only. There is no Intel Mac build.
 
@@ -63,11 +65,11 @@ The download table above decides which builds are available. This setting decide
 
 Open **App settings** and find **Face tracking runs on**.
 
-| Choice | What it does | When to pick it |
-| --- | --- | --- |
-| **Auto** | Tries the working GPU options and falls back to CPU. | Start here. |
-| **CPU** | Runs on your processor. Works on every computer. | A GPU is missing, unsupported, or unreliable. |
-| **GPU** | Runs on one graphics card. On Windows this can be DirectML or CUDA. On Linux it is CUDA. | You want faster tracking and the card is supported. |
+| Choice   | What it does                                                                             | When to pick it                                     |
+| -------- | ---------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| **Auto** | Tries the working GPU options and falls back to CPU.                                     | Start here.                                         |
+| **CPU**  | Runs on your processor. Works on every computer.                                         | A GPU is missing, unsupported, or unreliable.       |
+| **GPU**  | Runs on one graphics card. On Windows this can be DirectML or CUDA. On Linux it is CUDA. | You want faster tracking and the card is supported. |
 
 On macOS, the dropdown has Auto and CPU. Auto uses CoreML when it can. The prebuilt macOS build is for Apple Silicon.
 
