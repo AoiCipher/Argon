@@ -636,7 +636,7 @@ impl WindowManager {
                 UiAction::ToggleSettings => self.ui.settings_open = !self.ui.settings_open,
                 UiAction::SelectTab(tab) => {
                     if self.ui.tab != tab && tab == crate::ui::Tab::Model {
-                        self.refresh_models();
+                        self.refresh_models(false);
                     }
                     self.ui.tab = tab;
                 }
@@ -922,7 +922,7 @@ impl WindowManager {
                     });
                 }
                 UiAction::RescanModels => {
-                    self.refresh_models();
+                    self.refresh_models(true);
                     self.landmarker_error = None;
                     self.landmarker_missing = None;
                     self.main_window().request_redraw();

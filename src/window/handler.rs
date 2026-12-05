@@ -95,7 +95,7 @@ impl ApplicationHandler<UserEvent> for WindowManager {
             }
         };
         let path = spec.model_path.as_deref();
-        self.refresh_models();
+        self.refresh_models(false);
         let active_id = path.map(|path| {
             self.model_entries
                 .iter()
