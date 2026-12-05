@@ -264,7 +264,7 @@ impl VideoPlayer {
         self.stream_index = vstream.index as usize;
         let decoder =
             oxideav::StreamDecoder::open(&runtime, &vstream.params).map_err(|e| e.to_string())?;
-        // store runtime? We'll keep decoder and demuxer; codec registry not needed later.
+        // The decoder and demuxer keep what they need; the registry is not stored.
         self.demuxer = Some(demuxer);
         self.decoder = Some(decoder);
         self.eof = false;
@@ -272,7 +272,6 @@ impl VideoPlayer {
             "video: opened {} (decode=cpu/oxideav, color=gpu-yuv-planes when YUV420P)",
             self.path.display()
         );
-        // store runtime in a leak? We'll just drop; decoder already has what it needs.
         Ok(())
     }
 
@@ -290,7 +289,6 @@ impl VideoPlayer {
         }
         loop {
             if self.eof {
-                // reopen
                 self.demuxer = None;
                 self.decoder = None;
                 self.eof = false;
@@ -463,7 +461,6 @@ impl VideoPlayer {
 }
 
 fn yuv420_to_rgba(frame: &oxideav::core::VideoFrame, w: u32, h: u32) -> Vec<u8> {
-    // frame.planes: Y, U, V
     let y_plane = &frame.planes[0];
     let u_plane = &frame.planes[1];
     let v_plane = &frame.planes[2];

@@ -1,6 +1,6 @@
 //! Ground-truth checks built from the physical landmark setup, independent of
 //! the solver's own helpers. The expected directions and ranges come from the
-//! sidecar mappings of Hiyori, NaraXZ and the fixed cheetah fallback.
+//! sidecar mappings of the bundled sample characters and the fixed fallback.
 
 use ayagami::core::*;
 use ayagami::file::ParsedModel;

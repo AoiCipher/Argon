@@ -1,4 +1,4 @@
-// Cross-platform replacement for the old tools/measure.ps1 + perfprobe.ps1.
+// Cross-platform performance measurement and comparison for Argon.
 //
 //   cargo xtask measure --scenario idle|cam|full --seconds 60 [--warmup 12] [--env K=V]... [--exe path] [--json out.json]
 //   cargo xtask measure --attach <pid|process-name> --seconds 60 [--json out.json]
@@ -216,7 +216,7 @@ fn stat(samples: &[f64]) -> Option<Value> {
     }
     let mut sorted = samples.to_vec();
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    // Old scripts used the lower middle element; keep that for comparability.
+    // Median of a sorted sample; an even count takes the lower middle element.
     let median = sorted[(sorted.len() - 1) / 2];
     Some(
         json!({"median": round2(median), "min": round2(sorted[0]), "max": round2(*sorted.last().unwrap())}),
@@ -321,7 +321,7 @@ fn measure(args: &[String]) -> Result<(), String> {
         }
 
         let mut child = Command::new(&exe)
-            .current_dir(workspace_root()) // same working directory the old scripts used
+            .current_dir(workspace_root()) // assets and the executable resolve from the repo root
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -939,11 +939,10 @@ fn mark_na(state: &mut GpuState, reason: &str) {
     }
 }
 
-/// Old measure.ps1 GPU logic, with its known problems fixed: utilization is the
-/// MAX across the process's engines (the old script summed them) and dedicated
-/// VRAM comes from the same GPU Process Memory counter perfprobe.ps1 used.
-/// shortcut: the English counter paths only work on English-locale Windows -
-/// same limit the old scripts had. Upgrade: localized counter translation.
+/// GPU utilization is the MAX across the process's engines, and dedicated VRAM
+/// comes from the GPU Process Memory counter.
+/// shortcut: the English counter paths only work on English-locale Windows.
+/// Upgrade: localized counter translation.
 #[cfg(windows)]
 fn gpu_windows(pid: u32, state: &mut GpuState) -> GpuSample {
     // One Get-Counter call per sample; invariant culture so the parse is stable

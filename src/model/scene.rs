@@ -1007,8 +1007,7 @@ fn fitted_uv(uv: vec2<f32>, sizes: vec4<f32>, fill: f32) -> vec2<f32> {
 }
 
 /// Video path: the decoder's YUV planes go up unchanged, and the GPU does the
-/// chroma upsample and the YUV to RGB conversion that used to run per pixel on
-/// the CPU.
+/// chroma upsample and the YUV to RGB conversion in the shader.
 const VIDEO_BG_SHADER: &str = concat!(
     r#"
 struct BgUniform {
@@ -1044,7 +1043,7 @@ fn fs(in: VsOut) -> @location(0) vec4<f32> {
     let y = textureSample(tex_y, samp, uv).r;
     let u = textureSample(tex_u, samp, uv).r;
     let v = textureSample(tex_v, samp, uv).r;
-    // Same full-range BT.601 numbers the old CPU conversion produced.
+    // Full-range BT.601 conversion from the sampled YUV planes.
     let y8 = y * 255.0;
     let u8 = u * 255.0 - 128.0;
     let v8 = v * 255.0 - 128.0;

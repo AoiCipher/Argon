@@ -54,8 +54,8 @@ fn clear_key_clears_expressions_and_a_new_key_replaces_it() {
     assert!(apply_effect(&mut active, effect));
     assert!(active.is_empty());
 
-    // After rebinding, the old key only toggles its expression and never
-    // resets the list.
+    // After the clear key moves to F10, F9 toggles its expression and leaves
+    // the list alone.
     store.set_clear_all(&f10).unwrap();
     let effect = binding_effect(&store, &f9, Some("sample-c"));
     assert_eq!(effect, BindingEffect::Toggle("smile.exp.json".into()));

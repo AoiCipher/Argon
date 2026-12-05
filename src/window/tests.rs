@@ -59,7 +59,7 @@ fn preselect_saved_camera_matches_index_and_name() {
         ),
         Some(1)
     );
-    // Name no longer matches that index: do not silently pick another camera.
+    // A saved name that does not match its index selects nothing.
     assert_eq!(
         preselect_saved(
             &LastCamera {

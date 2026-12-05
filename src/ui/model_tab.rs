@@ -230,7 +230,6 @@ pub fn show_settings(
                     .color(theme::warning()),
             );
         }
-        // background_message passed via UiState not available here; caller could extend later.
         if ui.button("Reset view").clicked() {
             actions.push(UiAction::ResetView);
         }
