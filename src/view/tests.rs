@@ -78,15 +78,15 @@ fn reset_returns_the_default_view() {
 #[test]
 fn target_size_follows_zoom_and_budget_1900x1080() {
     assert_eq!(target_render_size(1900, 1080, 1.0, 2160), (1900, 1080));
-    assert_eq!(target_render_size(1900, 1080, 2.0, 2160), (3840, 2048));
-    assert_eq!(target_render_size(1900, 1080, 4.0, 2160), (3840, 2048));
+    assert_eq!(target_render_size(1900, 1080, 2.0, 2160), (3800, 2160));
+    assert_eq!(target_render_size(1900, 1080, 4.0, 2160), (3800, 2160));
 }
 
 #[test]
 fn target_size_follows_zoom_and_budget_1280x720() {
     assert_eq!(target_render_size(1280, 720, 1.0, 2160), (1280, 720));
-    assert_eq!(target_render_size(1280, 720, 2.0, 2160), (2816, 1536));
-    assert_eq!(target_render_size(1280, 720, 4.0, 2160), (3840, 2048));
+    assert_eq!(target_render_size(1280, 720, 2.0, 2160), (2560, 1440));
+    assert_eq!(target_render_size(1280, 720, 4.0, 2160), (3840, 2160));
 }
 
 #[test]
@@ -99,10 +99,23 @@ fn target_size_cap_keeps_aspect_ratio() {
 }
 
 #[test]
-fn target_size_changes_in_steps() {
-    let (w, h) = target_render_size(1280, 720, 2.3, 4096);
-    assert_eq!(w % 256, 0);
-    assert_eq!(h % 256, 0);
+fn target_size_matches_window_aspect_at_every_zoom() {
+    for (w, h, zoom) in [
+        (900, 700, 1.01),
+        (900, 700, 3.5),
+        (1280, 720, 2.3),
+        (1900, 1080, 2.0),
+        (2560, 1080, 4.0),
+    ] {
+        let (tw, th) = target_render_size(w, h, zoom, 2160);
+        let want = w as f32 / h as f32;
+        let got = tw as f32 / th as f32;
+        assert!(
+            (got - want).abs() < 0.002,
+            "{w}x{h} zoom {zoom}: target {tw}x{th} aspect {got}, window {want}"
+        );
+        assert!(tw >= w && th >= h, "target {tw}x{th} smaller than window");
+    }
 }
 
 #[test]

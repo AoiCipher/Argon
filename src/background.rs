@@ -14,6 +14,12 @@ pub enum Background {
     Video(Box<VideoPlayer>),
 }
 
+/// What the background pass samples: one RGBA texture, or the three YUV planes.
+pub enum Binding<'a> {
+    Rgba(&'a wgpu::TextureView),
+    Yuv([&'a wgpu::TextureView; 3]),
+}
+
 impl Background {
     pub fn load_image(ctx: &crate::renderer::GpuContext, path: &Path) -> Result<Self, String> {
         let img = image::ImageReader::open(path)
@@ -70,16 +76,16 @@ impl Background {
         let mut player = VideoPlayer::new(path)?;
         player.open_decode(ctx)?;
         player.decode_one(ctx);
-        if player.view.is_none() {
+        if !player.has_frame() {
             return Err("no video frame decoded".into());
         }
         Ok(Background::Video(Box::new(player)))
     }
 
-    pub fn view(&self) -> &wgpu::TextureView {
+    pub fn binding(&self) -> Binding<'_> {
         match self {
-            Background::Image(i) => &i.view,
-            Background::Video(v) => v.view.as_ref().unwrap(),
+            Background::Image(i) => Binding::Rgba(&i.view),
+            Background::Video(v) => v.binding(),
         }
     }
 
@@ -119,10 +125,109 @@ pub struct VideoPlayer {
     frame_duration: f32,
     width: u32,
     height: u32,
-    texture: Option<wgpu::Texture>,
-    view: Option<wgpu::TextureView>,
+    texture: Option<Box<VideoTexture>>,
     eof: bool,
-    current: Option<(u32, u32, Vec<u8>)>,
+}
+
+/// Decoded video on the GPU. YUV planes are upsampled and converted in the
+/// background shader; the RGBA arm is the fallback for other pixel formats.
+#[allow(clippy::large_enum_variant)] // always stored boxed
+enum VideoTexture {
+    Rgba {
+        _texture: wgpu::Texture,
+        view: wgpu::TextureView,
+        size: (u32, u32),
+    },
+    Yuv {
+        _textures: [wgpu::Texture; 3],
+        views: [wgpu::TextureView; 3],
+        size: (u32, u32),
+    },
+}
+
+impl VideoTexture {
+    fn rgba(ctx: &crate::renderer::GpuContext, w: u32, h: u32) -> Self {
+        let texture = video_texture(
+            ctx,
+            "argon.bg.video",
+            w,
+            h,
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+        );
+        let view = texture.create_view(&Default::default());
+        Self::Rgba {
+            _texture: texture,
+            view,
+            size: (w, h),
+        }
+    }
+
+    fn yuv(ctx: &crate::renderer::GpuContext, w: u32, h: u32) -> Self {
+        let (cw, ch) = plane_size(1, w, h);
+        let y = video_texture(ctx, "argon.bg.video.y", w, h, wgpu::TextureFormat::R8Unorm);
+        let u = video_texture(
+            ctx,
+            "argon.bg.video.u",
+            cw,
+            ch,
+            wgpu::TextureFormat::R8Unorm,
+        );
+        let v = video_texture(
+            ctx,
+            "argon.bg.video.v",
+            cw,
+            ch,
+            wgpu::TextureFormat::R8Unorm,
+        );
+        let views = [
+            y.create_view(&Default::default()),
+            u.create_view(&Default::default()),
+            v.create_view(&Default::default()),
+        ];
+        Self::Yuv {
+            _textures: [y, u, v],
+            views,
+            size: (w, h),
+        }
+    }
+
+    fn size(&self) -> (u32, u32) {
+        match self {
+            Self::Rgba { size, .. } | Self::Yuv { size, .. } => *size,
+        }
+    }
+}
+
+fn video_texture(
+    ctx: &crate::renderer::GpuContext,
+    label: &str,
+    w: u32,
+    h: u32,
+    format: wgpu::TextureFormat,
+) -> wgpu::Texture {
+    ctx.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
+}
+
+/// Y and the half-size U/V planes.
+fn plane_size(index: usize, w: u32, h: u32) -> (u32, u32) {
+    if index == 0 {
+        (w, h)
+    } else {
+        (w.div_ceil(2), h.div_ceil(2))
+    }
 }
 
 impl VideoPlayer {
@@ -137,9 +242,7 @@ impl VideoPlayer {
             width: 0,
             height: 0,
             texture: None,
-            view: None,
             eof: false,
-            current: None,
         })
     }
 
@@ -165,6 +268,10 @@ impl VideoPlayer {
         self.demuxer = Some(demuxer);
         self.decoder = Some(decoder);
         self.eof = false;
+        crate::diag!(
+            "video: opened {} (decode=cpu/oxideav, color=gpu-yuv-planes when YUV420P)",
+            self.path.display()
+        );
         // store runtime in a leak? We'll just drop; decoder already has what it needs.
         Ok(())
     }
@@ -214,11 +321,38 @@ impl VideoPlayer {
                     let p = self.decoder.as_ref().unwrap().stream_params();
                     let w = p.width.unwrap_or(self.width.max(1));
                     let h = p.height.unwrap_or(self.height.max(1));
-                    let rgba = yuv420_to_rgba(&v, w, h);
+                    let format = p.pixel_format;
                     self.width = w;
                     self.height = h;
-                    self.current = Some((w, h, rgba));
-                    self.upload(ctx);
+                    if matches!(
+                        format,
+                        Some(oxideav::core::PixelFormat::Yuv420P)
+                            | Some(oxideav::core::PixelFormat::YuvJ420P)
+                    ) {
+                        let first = self.texture.is_none();
+                        self.upload_yuv(ctx, &v, w, h);
+                        if first {
+                            crate::diag!(
+                                "video: using GPU YUV-plane upload/conversion for {}x{}",
+                                w,
+                                h
+                            );
+                        }
+                    } else {
+                        // shortcut: 8-bit 4:2:0 goes to the GPU as planes; other
+                        // formats pay one CPU conversion per frame.
+                        let first = self.texture.is_none();
+                        let rgba = yuv420_to_rgba(&v, w, h);
+                        self.upload_rgba(ctx, &rgba, w, h);
+                        if first {
+                            crate::diag!(
+                                "video: using CPU RGBA conversion fallback for {}x{} ({:?})",
+                                w,
+                                h,
+                                format
+                            );
+                        }
+                    }
                     return;
                 }
                 Ok(_) => continue,
@@ -235,56 +369,96 @@ impl VideoPlayer {
         }
     }
 
-    fn upload(&mut self, ctx: &crate::renderer::GpuContext) {
-        let Some((w, h, rgba)) = &self.current else {
+    fn has_frame(&self) -> bool {
+        self.texture.is_some()
+    }
+
+    fn binding(&self) -> Binding<'_> {
+        match self
+            .texture
+            .as_deref()
+            .expect("a video frame exists before it is drawn")
+        {
+            VideoTexture::Rgba { view, .. } => Binding::Rgba(view),
+            VideoTexture::Yuv { views, .. } => Binding::Yuv([&views[0], &views[1], &views[2]]),
+        }
+    }
+
+    fn upload_yuv(
+        &mut self,
+        ctx: &crate::renderer::GpuContext,
+        frame: &oxideav::core::VideoFrame,
+        w: u32,
+        h: u32,
+    ) {
+        let planes = frame.image_planes();
+        if planes.len() < 3 {
+            return;
+        }
+        let same = self
+            .texture
+            .as_deref()
+            .is_some_and(|t| t.size() == (w, h) && matches!(t, VideoTexture::Yuv { .. }));
+        if !same {
+            self.texture = Some(Box::new(VideoTexture::yuv(ctx, w, h)));
+        }
+        let Some(VideoTexture::Yuv { _textures, .. }) = self.texture.as_deref() else {
             return;
         };
-        let w = *w;
-        let h = *h;
-        let need_new = self
-            .texture
-            .as_ref()
-            .map(|t| t.width() != w || t.height() != h)
-            .unwrap_or(true);
-        if need_new {
-            let tex = ctx.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("argon.bg.video"),
-                size: wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8UnormSrgb,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            });
-            self.view = Some(tex.create_view(&Default::default()));
-            self.texture = Some(tex);
-        }
-        if let Some(tex) = &self.texture {
+        for (index, plane) in planes.iter().take(3).enumerate() {
+            let (pw, ph) = plane_size(index, w, h);
             ctx.queue.write_texture(
                 wgpu::TexelCopyTextureInfo {
-                    texture: tex,
+                    texture: &_textures[index],
                     mip_level: 0,
                     origin: wgpu::Origin3d::ZERO,
                     aspect: wgpu::TextureAspect::All,
                 },
-                rgba,
+                &plane.data,
                 wgpu::TexelCopyBufferLayout {
                     offset: 0,
-                    bytes_per_row: Some(4 * w),
-                    rows_per_image: Some(h),
+                    bytes_per_row: Some(plane.stride as u32),
+                    rows_per_image: Some(ph),
                 },
                 wgpu::Extent3d {
-                    width: w,
-                    height: h,
+                    width: pw,
+                    height: ph,
                     depth_or_array_layers: 1,
                 },
             );
         }
+    }
+
+    fn upload_rgba(&mut self, ctx: &crate::renderer::GpuContext, rgba: &[u8], w: u32, h: u32) {
+        let same = self
+            .texture
+            .as_deref()
+            .is_some_and(|t| t.size() == (w, h) && matches!(t, VideoTexture::Rgba { .. }));
+        if !same {
+            self.texture = Some(Box::new(VideoTexture::rgba(ctx, w, h)));
+        }
+        let Some(VideoTexture::Rgba { _texture, .. }) = self.texture.as_deref() else {
+            return;
+        };
+        ctx.queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: _texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4 * w),
+                rows_per_image: Some(h),
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
     }
 }
 
@@ -316,4 +490,16 @@ fn yuv420_to_rgba(frame: &oxideav::core::VideoFrame, w: u32, h: u32) -> Vec<u8> 
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plane_size;
+
+    #[test]
+    fn yuv_planes_are_half_size_and_round_up() {
+        assert_eq!(plane_size(0, 1920, 1080), (1920, 1080));
+        assert_eq!(plane_size(1, 1920, 1080), (960, 540));
+        assert_eq!(plane_size(2, 1919, 1081), (960, 541));
+    }
 }

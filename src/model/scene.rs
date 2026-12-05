@@ -83,6 +83,8 @@ pub struct ModelScene {
     background: Option<crate::background::Background>,
     background_pipeline: wgpu::RenderPipeline,
     background_bgl: wgpu::BindGroupLayout,
+    video_pipeline: wgpu::RenderPipeline,
+    video_bgl: wgpu::BindGroupLayout,
     view_zoom: f32,
     view_pan: (f32, f32),
     render_max_height: u32,
@@ -211,79 +213,17 @@ impl ModelScene {
         let mut renderer = ModelRenderer::new(ctx.device.clone(), ctx.queue.clone())?;
         renderer.load_model(model.clone(), &texture_refs)?;
 
-        let background_bgl =
-            ctx.device
-                .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                    label: Some("argon.bg.bgl"),
-                    entries: &[
-                        wgpu::BindGroupLayoutEntry {
-                            binding: 0,
-                            visibility: wgpu::ShaderStages::FRAGMENT,
-                            ty: wgpu::BindingType::Texture {
-                                sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                                view_dimension: wgpu::TextureViewDimension::D2,
-                                multisampled: false,
-                            },
-                            count: None,
-                        },
-                        wgpu::BindGroupLayoutEntry {
-                            binding: 1,
-                            visibility: wgpu::ShaderStages::FRAGMENT,
-                            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                            count: None,
-                        },
-                        wgpu::BindGroupLayoutEntry {
-                            binding: 2,
-                            visibility: wgpu::ShaderStages::FRAGMENT,
-                            ty: wgpu::BindingType::Buffer {
-                                ty: wgpu::BufferBindingType::Uniform,
-                                has_dynamic_offset: false,
-                                min_binding_size: Some(std::num::NonZeroU64::new(32).unwrap()),
-                            },
-                            count: None,
-                        },
-                    ],
-                });
-        let shader = ctx
-            .device
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("argon.bg.shader"),
-                source: wgpu::ShaderSource::Wgsl(BG_SHADER.into()),
-            });
-        let pl = ctx
-            .device
-            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("argon.bg.pl"),
-                bind_group_layouts: &[Some(&background_bgl)],
-                immediate_size: 0,
-            });
+        let background_bgl = bg_layout(&ctx.device, 1, "argon.bg.bgl");
         let background_pipeline =
-            ctx.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("argon.bg.pipeline"),
-                    layout: Some(&pl),
-                    vertex: wgpu::VertexState {
-                        module: &shader,
-                        entry_point: Some("vs"),
-                        buffers: &[],
-                        compilation_options: Default::default(),
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module: &shader,
-                        entry_point: Some("fs"),
-                        targets: &[Some(wgpu::ColorTargetState {
-                            format,
-                            blend: Some(wgpu::BlendState::REPLACE),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        })],
-                        compilation_options: Default::default(),
-                    }),
-                    primitive: Default::default(),
-                    depth_stencil: None,
-                    multisample: Default::default(),
-                    multiview_mask: None,
-                    cache: None,
-                });
+            bg_pipeline(&ctx.device, format, &background_bgl, "argon.bg", BG_SHADER);
+        let video_bgl = bg_layout(&ctx.device, 3, "argon.bg.video.bgl");
+        let video_pipeline = bg_pipeline(
+            &ctx.device,
+            format,
+            &video_bgl,
+            "argon.bg.video",
+            VIDEO_BG_SHADER,
+        );
 
         let mut host = ParamHost::new(renderer.params());
         crate::diag!("model: param registry size={}", host.registry().len());
@@ -384,6 +324,8 @@ impl ModelScene {
                 background: None,
                 background_pipeline,
                 background_bgl,
+                video_pipeline,
+                video_bgl,
                 view_zoom: 1.0,
                 view_pan: (0.0, 0.0),
                 render_max_height: settings.render.max_render_height,
@@ -654,11 +596,12 @@ impl ModelScene {
         let scene_bg = self.background.as_ref().map(|bg| {
             let (tw, th) = bg.dimensions();
             // Encode to sRGB here when the surface does not do it on write,
-            // matching the model's colorspace handling.
+            // matching the model's colorspace handling. Fit to the window aspect;
+            // the target maps onto the window 1:1.
             let encode_srgb = (self.colorspace == RenderColorspace::SRgb) as u8 as f32;
             let uniform_data: [f32; 8] = [
-                rw as f32,
-                rh as f32,
+                width as f32,
+                height as f32,
                 tw as f32,
                 th as f32,
                 encode_srgb,
@@ -677,24 +620,58 @@ impl ModelScene {
                     contents: &bytes,
                     usage: wgpu::BufferUsages::UNIFORM,
                 });
-            ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("argon.bg.bg"),
-                layout: &self.background_bgl,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(bg.view()),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&bg_sampler),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: uniform.as_entire_binding(),
-                    },
-                ],
-            })
+            match bg.binding() {
+                crate::background::Binding::Rgba(view) => {
+                    let bind_group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("argon.bg.bg"),
+                        layout: &self.background_bgl,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(view),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::Sampler(&bg_sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: uniform.as_entire_binding(),
+                            },
+                        ],
+                    });
+                    (bind_group, false)
+                }
+                crate::background::Binding::Yuv([y, u, v]) => {
+                    let bind_group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("argon.bg.video.bg"),
+                        layout: &self.video_bgl,
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::TextureView(y),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: wgpu::BindingResource::TextureView(u),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: wgpu::BindingResource::TextureView(v),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: wgpu::BindingResource::Sampler(&bg_sampler),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 4,
+                                resource: uniform.as_entire_binding(),
+                            },
+                        ],
+                    });
+                    (bind_group, true)
+                }
+            }
         });
 
         let target_view = self.render_tex.as_ref().map(|t| &t.view).unwrap_or(view);
@@ -715,8 +692,12 @@ impl ModelScene {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            if let Some(bind_group) = &scene_bg {
-                pass.set_pipeline(&self.background_pipeline);
+            if let Some((bind_group, video)) = &scene_bg {
+                pass.set_pipeline(if *video {
+                    &self.video_pipeline
+                } else {
+                    &self.background_pipeline
+                });
                 pass.set_bind_group(0, bind_group, &[]);
                 pass.draw(0..3, 0..1);
             }
@@ -725,14 +706,14 @@ impl ModelScene {
 
         if let Some(rt) = self.render_tex.as_ref() {
             // The render target already holds display-encoded pixels, so the
-            // blit must pass them through without a second encode.
+            // blit must pass them through without a second encode. Map 1:1.
             let uniform_data: [f32; 8] = [
                 width as f32,
                 height as f32,
                 rw as f32,
                 rh as f32,
                 0.0,
-                0.0,
+                1.0,
                 0.0,
                 0.0,
             ];
@@ -906,7 +887,90 @@ impl ModelScene {
 #[cfg(test)]
 mod tests;
 
-const BG_SHADER: &str = r#"
+/// Bind group layout for a background draw: `textures` sampled textures, a
+/// sampler, then the 32-byte size/flags uniform.
+fn bg_layout(device: &wgpu::Device, textures: u32, label: &str) -> wgpu::BindGroupLayout {
+    let mut entries: Vec<wgpu::BindGroupLayoutEntry> = (0..textures)
+        .map(|binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        })
+        .collect();
+    entries.push(wgpu::BindGroupLayoutEntry {
+        binding: textures,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+        count: None,
+    });
+    entries.push(wgpu::BindGroupLayoutEntry {
+        binding: textures + 1,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: Some(std::num::NonZeroU64::new(32).unwrap()),
+        },
+        count: None,
+    });
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some(label),
+        entries: &entries,
+    })
+}
+
+fn bg_pipeline(
+    device: &wgpu::Device,
+    format: wgpu::TextureFormat,
+    bgl: &wgpu::BindGroupLayout,
+    label: &str,
+    source: &str,
+) -> wgpu::RenderPipeline {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    });
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: &[Some(bgl)],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs"),
+            buffers: &[],
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs"),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: Some(wgpu::BlendState::REPLACE),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+            compilation_options: Default::default(),
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// Shared vertex stage and window-fit helper for the background shaders.
+macro_rules! bg_vertex {
+    () => {
+        r#"
 struct VsOut {
     @builtin(position) pos: vec4<f32>,
     @location(0) uv: vec2<f32>,
@@ -930,15 +994,96 @@ fn vs(@builtin(vertex_index) i: u32) -> VsOut {
     return out;
 }
 
+// Cover the window with the source, cropping overflow so edges never sample
+// past the source and smear its border row or column. `fill` skips this.
+fn fitted_uv(uv: vec2<f32>, sizes: vec4<f32>, fill: f32) -> vec2<f32> {
+    if (fill > 0.5) {
+        return uv;
+    }
+    let window_aspect = sizes.x / sizes.y;
+    let tex_aspect = sizes.z / sizes.w;
+    var scale = vec2<f32>(1.0, 1.0);
+    if (window_aspect > tex_aspect) {
+        scale.y = window_aspect / tex_aspect;
+    } else {
+        scale.x = tex_aspect / window_aspect;
+    }
+    return (uv - vec2<f32>(0.5, 0.5)) / scale + vec2<f32>(0.5, 0.5);
+}
+"#
+    };
+}
+
+/// Video path: the decoder's YUV planes go up unchanged, and the GPU does the
+/// chroma upsample and the YUV to RGB conversion that used to run per pixel on
+/// the CPU.
+const VIDEO_BG_SHADER: &str = concat!(
+    r#"
 struct BgUniform {
     sizes: vec4<f32>,
-    encode_srgb: f32,
+    flags: vec4<f32>,
+};
+
+@group(0) @binding(0) var tex_y: texture_2d<f32>;
+@group(0) @binding(1) var tex_u: texture_2d<f32>;
+@group(0) @binding(2) var tex_v: texture_2d<f32>;
+@group(0) @binding(3) var samp: sampler;
+@group(0) @binding(4) var<uniform> params: BgUniform;
+"#,
+    bg_vertex!(),
+    r#"
+fn srgb_decode(rgb: vec3<f32>) -> vec3<f32> {
+    let cutoff = rgb <= vec3<f32>(0.04045);
+    let lower = rgb / vec3<f32>(12.92);
+    let higher = pow((rgb + vec3<f32>(0.055)) / vec3<f32>(1.055), vec3<f32>(2.4));
+    return select(higher, lower, cutoff);
+}
+
+fn srgb_encode(rgb: vec3<f32>) -> vec3<f32> {
+    let cutoff = rgb < vec3<f32>(0.0031308);
+    let lower = rgb * vec3<f32>(12.92);
+    let higher = vec3<f32>(1.055) * pow(rgb, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055);
+    return select(higher, lower, cutoff);
+}
+
+@fragment
+fn fs(in: VsOut) -> @location(0) vec4<f32> {
+    let uv = fitted_uv(in.uv, params.sizes, params.flags.y);
+    let y = textureSample(tex_y, samp, uv).r;
+    let u = textureSample(tex_u, samp, uv).r;
+    let v = textureSample(tex_v, samp, uv).r;
+    // Same full-range BT.601 numbers the old CPU conversion produced.
+    let y8 = y * 255.0;
+    let u8 = u * 255.0 - 128.0;
+    let v8 = v * 255.0 - 128.0;
+    let rgb = vec3<f32>(
+        y8 + 1.402 * v8,
+        y8 - 0.344136 * u8 - 0.714136 * v8,
+        y8 + 1.772 * u8,
+    ) / 255.0;
+    let linear = srgb_decode(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)));
+    if (params.flags.x > 0.5) {
+        return vec4<f32>(srgb_encode(linear), 1.0);
+    }
+    return vec4<f32>(linear, 1.0);
+}
+"#
+);
+
+const BG_SHADER: &str = concat!(
+    r#"
+struct BgUniform {
+    sizes: vec4<f32>,
+    // x = encode_srgb, y = fill (1 = map target 1:1, 0 = cover with source)
+    flags: vec4<f32>,
 };
 
 @group(0) @binding(0) var tex: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> params: BgUniform;
-
+"#,
+    bg_vertex!(),
+    r#"
 // Same transfer curve as the model shader (ayagami shader.wgsl), so the
 // background lands in the display's sRGB space when the target is not sRGB.
 fn srgb_encode(rgb: vec3<f32>) -> vec3<f32> {
@@ -950,19 +1095,12 @@ fn srgb_encode(rgb: vec3<f32>) -> vec3<f32> {
 
 @fragment
 fn fs(in: VsOut) -> @location(0) vec4<f32> {
-    let window_aspect = params.sizes.x / params.sizes.y;
-    let tex_aspect = params.sizes.z / params.sizes.w;
-    var scale = vec2<f32>(1.0, 1.0);
-    if (window_aspect > tex_aspect) {
-        scale.y = tex_aspect / window_aspect;
-    } else {
-        scale.x = window_aspect / tex_aspect;
-    }
-    let uv = (in.uv - vec2<f32>(0.5, 0.5)) / scale + vec2<f32>(0.5, 0.5);
+    let uv = fitted_uv(in.uv, params.sizes, params.flags.y);
     let color = textureSample(tex, samp, uv);
-    if (params.encode_srgb > 0.5) {
+    if (params.flags.x > 0.5) {
         return vec4<f32>(srgb_encode(color.rgb), color.a);
     }
     return color;
 }
-"#;
+"#
+);
