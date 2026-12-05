@@ -85,6 +85,15 @@ impl GpuContext {
                 })
                 .await?
         };
+        // The render device is the one the character is drawn with; name it so a
+        // wrong pick is visible instead of guessed at.
+        let info = adapter.get_info();
+        crate::diag!(
+            "render: using {} ({:?}, {:?})",
+            info.name,
+            info.backend,
+            info.device_type
+        );
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("argon.device"),
