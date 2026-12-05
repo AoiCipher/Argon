@@ -3,6 +3,7 @@ use crate::model::blink::BlinkState;
 use crate::model::bundle::ModelBundle;
 use crate::model::effects::EffectMode;
 use crate::model::tracking::{TrackingBinding, TrackingFrame};
+use crate::model::vowel::MouthShapeState;
 use ayagami_render::ParamInfo;
 
 fn hiyori_bundle() -> Option<ModelBundle> {
@@ -74,6 +75,7 @@ fn run(
             &binding,
             &status(frame, weight),
             &mut blink,
+            &mut MouthShapeState::default(),
             &HashSet::new(),
             step,
             modes,
@@ -140,6 +142,7 @@ fn partial_tracking_weight_scales_only_the_neutral_relative_delta() {
         &binding,
         &status(frame(), 0.5),
         &mut blink,
+        &mut MouthShapeState::default(),
         &HashSet::new(),
         0.0,
         EffectModes::auto(),
@@ -188,6 +191,7 @@ fn active_keys_skip_blink() {
         &binding,
         &status(frame(), 1.0),
         &mut blink,
+        &mut MouthShapeState::default(),
         &keys,
         0.0,
         EffectModes::auto(),
@@ -214,6 +218,7 @@ fn each_frame_starts_from_the_mapped_value() {
         &binding,
         &status(invalid, 1.0),
         &mut blink,
+        &mut MouthShapeState::default(),
         &HashSet::new(),
         0.0,
         EffectModes::auto(),
@@ -226,6 +231,7 @@ fn each_frame_starts_from_the_mapped_value() {
         &binding,
         &status(invalid, 1.0),
         &mut blink,
+        &mut MouthShapeState::default(),
         &HashSet::new(),
         0.0,
         EffectModes::auto(),

@@ -150,6 +150,7 @@ pub(crate) struct EffectSettings {
     pub blink_duration_ms: u32,
     pub blink_interval_min_ms: u32,
     pub blink_interval_max_ms: u32,
+    pub mouth_shape: String,
 }
 
 impl Default for EffectSettings {
@@ -159,6 +160,7 @@ impl Default for EffectSettings {
             blink_duration_ms: 160,
             blink_interval_min_ms: 2000,
             blink_interval_max_ms: 6000,
+            mouth_shape: "off".into(),
         }
     }
 }
@@ -356,6 +358,7 @@ impl Settings {
             "effects.blink_duration_ms" => self.effects.blink_duration_ms.to_string(),
             "effects.blink_interval_min_ms" => self.effects.blink_interval_min_ms.to_string(),
             "effects.blink_interval_max_ms" => self.effects.blink_interval_max_ms.to_string(),
+            "effects.mouth_shape" => self.effects.mouth_shape.clone(),
             "tracking.min_detection_confidence" => {
                 self.tracking.min_detection_confidence.to_string()
             }
@@ -590,6 +593,7 @@ fn missing_new_keys(path: &Path) -> bool {
                 || !text.contains("preview_height")
                 || !text.contains("window_width")
                 || !text.contains("blink_duration_ms")
+                || !text.contains("mouth_shape")
                 || !text.contains("max_render_height")
                 || text.contains("# Setting for ")
                 || text.contains("last_character")
@@ -1142,6 +1146,10 @@ fn comments() -> Vec<(&'static str, &'static str)> {
             "# Longest wait between blinks, in milliseconds.",
         ),
         (
+            "effects.mouth_shape",
+            "# Latched vowel mouth shape: off, a, i, u, e, or o.",
+        ),
+        (
             "tracking.min_detection_confidence",
             "# Minimum confidence before a face is accepted.",
         ),
@@ -1366,6 +1374,10 @@ fn updates(settings: &Settings) -> Vec<(&'static str, String)> {
         (
             "effects.blink_interval_max_ms",
             settings.effects.blink_interval_max_ms.to_string(),
+        ),
+        (
+            "effects.mouth_shape",
+            string("off", &settings.effects.mouth_shape),
         ),
         (
             "tracking.min_detection_confidence",

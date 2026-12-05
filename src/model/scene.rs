@@ -22,6 +22,7 @@ use super::physics::PhysicsBridge;
 use super::pipeline::drive_effects;
 use super::texture::texture_for_upload;
 use super::tracking::{SystemClock, TrackingBinding, TrackingFrame, TrackingGate, TrackingSample};
+use super::vowel::MouthShapeState;
 
 /// Resolves a model3.json reference relative to the json's directory,
 /// appending `extension` when the reference (or its given extension) is missing.
@@ -107,6 +108,7 @@ pub struct ModelScene {
     motion_trace: Trace,
     param_trace: Trace,
     blink: BlinkState,
+    mouth_shape: MouthShapeState,
     effect_modes: EffectModes,
     effect_debug: EffectDebug,
     physics: Option<PhysicsBridge>,
@@ -313,6 +315,14 @@ impl ModelScene {
             settings.effects.blink_interval_min_ms,
             settings.effects.blink_interval_max_ms,
         ));
+        let mut mouth_shape = MouthShapeState::new(
+            binding.output_for_input(TrackingFrame::input_index("MouthOpen").unwrap()),
+            binding.output_for_input(TrackingFrame::input_index("MouthSmile").unwrap()),
+        );
+        mouth_shape.parse(&settings.effects.mouth_shape);
+        if !mouth_shape.available() {
+            crate::diag!("mouth-shape: model has no mouth parameters; controls disabled");
+        }
         let targets: Vec<&str> = blink
             .targets()
             .iter()
@@ -407,6 +417,7 @@ impl ModelScene {
                 motion_trace: Trace::from_env(debug, "ARGON_MOTION_TRACE"),
                 param_trace: Trace::from_env(debug, "ARGON_PARAM_TRACE"),
                 blink,
+                mouth_shape,
                 effect_modes,
                 effect_debug: EffectDebug::default(),
                 physics,
@@ -515,6 +526,7 @@ impl ModelScene {
             &self.binding,
             &tracking,
             &mut self.blink,
+            &mut self.mouth_shape,
             &self.active_keys,
             dt,
             self.effect_modes,
@@ -771,6 +783,14 @@ impl ModelScene {
 
     pub(crate) fn set_tracking(&mut self, sample: Option<TrackingSample>) {
         self.tracking.set(sample);
+    }
+
+    pub(crate) fn set_mouth_shape(&mut self, value: &str) {
+        self.mouth_shape.parse(value);
+    }
+
+    pub(crate) fn mouth_shape_available(&self) -> bool {
+        self.mouth_shape.available()
     }
 
     pub(crate) fn set_view(&mut self, zoom: f32, pan: (f32, f32)) {
