@@ -86,7 +86,14 @@ impl MouthShapeState {
     }
 
     pub(crate) fn parse(&mut self, value: &str) {
-        self.set(Vowel::parse(value));
+        self.set(match Vowel::parse(value) {
+            Some(vowel) => Some(vowel),
+            None if value.eq_ignore_ascii_case("off") => None,
+            None => {
+                crate::diag!("config: unknown mouth shape '{value}'; using off");
+                None
+            }
+        });
     }
 
     pub(crate) fn set(&mut self, vowel: Option<Vowel>) {

@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use crate::diag;
 use crate::model::toggle_expression;
+use crate::model::vowel::Vowel;
 use crate::ort::service::{State, Status};
 use crate::settings::{Keybind, KeybindStore, LastCamera, SessionFile, Settings, settings_path};
 use crate::ui::{
@@ -308,7 +309,8 @@ impl WindowManager {
             clear_all_key: self.settings.keybinds.clear_all().label(),
             clear_all_error: state.clear_all_error.clone(),
             search: state.expression_search.clone(),
-            mouth_shape: self.settings.settings.effects.mouth_shape.clone(),
+            mouth_shape: Vowel::parse(&self.settings.settings.effects.mouth_shape)
+                .map_or_else(|| "off".to_owned(), |vowel| vowel.key().to_owned()),
             mouth_shape_available,
         }
     }

@@ -36,6 +36,17 @@ fn table_covers_all_five_vowels() {
     }
     assert_eq!(Vowel::parse("off"), None);
     assert_eq!(Vowel::parse(""), None);
+    assert_eq!(Vowel::parse("bogus"), None);
+}
+
+#[test]
+fn invalid_latch_parses_to_off() {
+    let mut host = host(1.0, 1.0);
+    host.set_scratch(0, 0.4);
+    let mut state = MouthShapeState::new(Some(0), None);
+    state.parse("bogus");
+    state.apply(&mut host, 1.0);
+    assert_eq!(host.get(0), 0.4);
 }
 
 #[test]
