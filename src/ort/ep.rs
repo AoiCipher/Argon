@@ -171,7 +171,9 @@ fn try_candidate(
         let mut mesh = build_session(env, mesh_path, Vec::new()).map_err(err_str)?;
         warmup(&mut detect).map_err(err_str)?;
         warmup(&mut mesh).map_err(err_str)?;
-        return Ok("cpu baseline, no provider to prove".to_string());
+        return Ok(
+            "cpu baseline (reason: requested or no GPU candidate proved itself)".to_string(),
+        );
     }
 
     let expected = provider_name(candidate.ep).unwrap_or_default().to_string();

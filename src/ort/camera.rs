@@ -70,7 +70,7 @@ pub fn open_camera(config: CameraSetup) -> Result<Camera, Box<dyn Error>> {
 
     camera.open_stream()?;
     crate::diag!(
-        "camera: {} at {} (readback {} @ {} {}) requested {}x{} @ {} {} index={} (camera.index/camera.width/camera.height/camera.fps/camera.format)",
+        "camera: {} at {} (readback {} @ {} {}) frame conversion=cpu-rgba (reason: capture formats are not RGBA) requested {}x{} @ {} {} index={} (camera.index/camera.width/camera.height/camera.fps/camera.format)",
         camera.info().human_name(),
         camera.resolution(),
         camera.resolution(),

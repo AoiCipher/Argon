@@ -30,6 +30,10 @@ impl Background {
             .map_err(|e| e.to_string())?;
         let rgba = img.to_rgba8();
         let (w, h) = rgba.dimensions();
+        crate::diag!(
+            "render: background image decode on CPU (reason: encoded files decode before upload) path={} size={w}x{h}",
+            path.display()
+        );
         let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("argon.background"),
             size: wgpu::Extent3d {
@@ -127,6 +131,7 @@ pub struct VideoPlayer {
     height: u32,
     texture: Option<Box<VideoTexture>>,
     eof: bool,
+    open_logged: bool,
 }
 
 /// Decoded video on the GPU. YUV planes are upsampled and converted in the
@@ -243,6 +248,7 @@ impl VideoPlayer {
             height: 0,
             texture: None,
             eof: false,
+            open_logged: false,
         })
     }
 
@@ -268,10 +274,13 @@ impl VideoPlayer {
         self.demuxer = Some(demuxer);
         self.decoder = Some(decoder);
         self.eof = false;
-        crate::diag!(
-            "video: opened {} (decode=cpu/oxideav, color=gpu-yuv-planes when YUV420P)",
-            self.path.display()
-        );
+        if !self.open_logged {
+            self.open_logged = true;
+            crate::diag!(
+                "video: decode on CPU (reason: this build has only the software decoder) path={} color=gpu-yuv-planes when YUV420P",
+                self.path.display()
+            );
+        }
         Ok(())
     }
 
@@ -344,10 +353,10 @@ impl VideoPlayer {
                         self.upload_rgba(ctx, &rgba, w, h);
                         if first {
                             crate::diag!(
-                                "video: using CPU RGBA conversion fallback for {}x{} ({:?})",
+                                "video: color conversion on CPU (reason: {:?} is not YUV420P) for {}x{}",
+                                format,
                                 w,
-                                h,
-                                format
+                                h
                             );
                         }
                     }

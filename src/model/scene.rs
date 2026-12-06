@@ -139,7 +139,7 @@ impl ModelScene {
         match Self::load(ctx, format, path, max_texture_dim, settings) {
             Ok((scene, textures)) => {
                 crate::diag!(
-                    "model: ModelScene::new id={id} path={} textures={textures} status=ok",
+                    "model: ModelScene::new id={id} path={} textures={textures} texture_decode=cpu (reason: PNG files decode before upload) status=ok",
                     path.display()
                 );
                 Ok(scene)
