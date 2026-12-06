@@ -25,6 +25,7 @@ pub(crate) mod tag {
     pub(crate) const RENDER: &str = "[INFO][RENDER]   ";
     pub(crate) const TRACK: &str = "[INFO][TRACK]    ";
     pub(crate) const EFFECT: &str = "[INFO][EFFECT]   ";
+    pub(crate) const PERF: &str = "[PERF]           ";
     pub(crate) const WARN: &str = "[WARN]           ";
     pub(crate) const WARN_CAMERA: &str = "[WARN][CAMERA]   ";
     pub(crate) const WARN_RENDER: &str = "[WARN][RENDER]   ";
@@ -36,6 +37,7 @@ pub(crate) mod tag {
     pub(crate) const WARN_MODEL: &str = "[WARN][MODEL]    ";
     pub(crate) const WARN_TRACK: &str = "[WARN][TRACK]    ";
     pub(crate) const WARN_EFFECT: &str = "[WARN][EFFECT]   ";
+    pub(crate) const ERROR_EFFECT: &str = "[ERROR][EFFECT]  ";
 }
 
 pub(crate) fn enable(debug: bool) {

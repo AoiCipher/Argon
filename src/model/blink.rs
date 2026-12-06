@@ -150,6 +150,11 @@ impl BlinkState {
         }
     }
 
+    /// True while the blink phase is running, for the debug state line.
+    pub(crate) fn blinking(&self) -> bool {
+        self.blinking
+    }
+
     /// 1.0 while open, 0.0 through the closed phase in the middle.
     pub(crate) fn factor(&self) -> f32 {
         if !self.blinking {

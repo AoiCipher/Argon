@@ -102,79 +102,90 @@ impl EffectModes {
     }
 }
 
-type DebugValues = ([bool; 2], f32, f32, [f32; 2], [f32; 4]);
+/// Final eye parameter at or below this reads as a collapsed eye. ParamEye*Open
+/// sits near 0 when closed, so a tracked eye this low is a defect, not a blink.
+const EYE_COLLAPSE_FINAL: f32 = 0.1;
 
-/// Compare at the printed precision so a still scene stops logging.
-fn values_changed(last: &DebugValues, now: &DebugValues) -> bool {
-    let (last_eyes, last_blink, last_weight, last_final, last_head) = *last;
-    let (eyes, blink_factor, eye_weight, final_eyes, head_weights) = *now;
-    last_eyes != eyes
-        || (blink_factor - last_blink).abs() >= 0.001
-        || (eye_weight - last_weight).abs() >= 0.001
-        || final_eyes
-            .iter()
-            .zip(last_final)
-            .any(|(now, last)| (now - last).abs() >= 0.001)
-        || head_weights
-            .iter()
-            .zip(last_head)
-            .any(|(now, last)| (now - last).abs() >= 0.01)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EyesState {
+    Idle,
+    Tracked,
+    Invalid,
+}
+
+fn eyes_state(active: bool, eyes: [bool; 2]) -> EyesState {
+    if !active {
+        EyesState::Idle
+    } else if eyes[0] && eyes[1] {
+        EyesState::Tracked
+    } else {
+        EyesState::Invalid
+    }
+}
+
+fn eye_collapsed(state: EyesState, blinking: bool, final_eyes: [f32; 2]) -> bool {
+    state == EyesState::Tracked
+        && !blinking
+        && (final_eyes[0] <= EYE_COLLAPSE_FINAL || final_eyes[1] <= EYE_COLLAPSE_FINAL)
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct EffectDebug {
-    elapsed: f32,
-    last_log: f32,
-    invalid_eyes_for: f32,
-    warned: bool,
-    last_shown: Option<DebugValues>,
+    eyes: Option<EyesState>,
+    blink: Option<bool>,
+    collapsed: bool,
 }
 
 impl EffectDebug {
     pub(crate) fn tick(
         &mut self,
-        dt: f32,
-        modes: EffectModes,
+        active: bool,
         eyes: [bool; 2],
-        values: impl FnOnce() -> (f32, f32, [f32; 2], [f32; 4]),
+        blinking: bool,
+        final_eyes: [f32; 2],
     ) {
-        self.elapsed += dt;
-        if eyes.iter().any(|&valid| !valid) {
-            self.invalid_eyes_for += dt;
-        } else {
-            self.invalid_eyes_for = 0.0;
+        let state = eyes_state(active, eyes);
+        if self.eyes != Some(state) {
+            self.eyes = Some(state);
+            match state {
+                EyesState::Tracked => crate::diag!(
+                    "{} eyes tracked, blink {}",
+                    crate::logging::tag::DEBUG_EFFECT,
+                    if blinking { "active" } else { "idle" }
+                ),
+                EyesState::Invalid => crate::diag!(
+                    "{} eyes not detected  (tracking active, eye channels invalid)",
+                    crate::logging::tag::ERROR_EFFECT
+                ),
+                EyesState::Idle => {
+                    crate::diag!("{} eyes idle (no face)", crate::logging::tag::DEBUG_EFFECT)
+                }
+            }
         }
-        if !self.warned && self.invalid_eyes_for > 2.0 && eyes.iter().any(|&valid| !valid) {
-            crate::diag!(
-                "tracking: eye channels invalid while tracking is active; animation may look like it overrides your eyes"
-            );
-            self.warned = true;
-        }
-        if modes.debug() && self.elapsed - self.last_log >= 0.5 {
-            self.last_log = self.elapsed;
-            let (blink_factor, eye_weight, final_eyes, head_weights) = values();
-            let shown = (eyes, blink_factor, eye_weight, final_eyes, head_weights);
-            let changed = match &self.last_shown {
-                None => true,
-                Some(last) => values_changed(last, &shown),
-            };
-            if changed {
-                self.last_shown = Some(shown);
+        match self.blink {
+            None => self.blink = Some(blinking),
+            Some(previous) if previous != blinking => {
+                self.blink = Some(blinking);
                 crate::diag!(
-                    "effects: eyes={}/{}={} blink={:.3} weight={:.3} final={:.3}/{:.3} head={:.2}/{:.2}/{:.2}/{:.2}",
-                    eyes[0],
-                    eyes[1],
-                    eyes.iter().all(|&valid| valid),
-                    blink_factor,
-                    eye_weight,
-                    final_eyes[0],
-                    final_eyes[1],
-                    head_weights[0],
-                    head_weights[1],
-                    head_weights[2],
-                    head_weights[3],
+                    "{} blink {}",
+                    crate::logging::tag::DEBUG_EFFECT,
+                    if blinking { "started" } else { "ended" }
                 );
             }
+            _ => {}
+        }
+        if eye_collapsed(state, blinking, final_eyes) {
+            if !self.collapsed {
+                self.collapsed = true;
+                crate::diag!(
+                    "{} eye collapsed while tracked  final {:.2}/{:.2}",
+                    crate::logging::tag::WARN_EFFECT,
+                    final_eyes[0],
+                    final_eyes[1]
+                );
+            }
+        } else {
+            self.collapsed = false;
         }
     }
 }
