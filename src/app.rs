@@ -83,33 +83,21 @@ pub(crate) fn run(settings: Settings, raw_args: Vec<String>) -> Result<(), Box<d
         settings_store.settings.model.clear();
         settings_store.persist();
     }
-    match (&selection.character_id, &selection.character_path) {
-        (Some(id), Some(path)) => {
-            crate::diag!("asset: character selected id={id} path={}", path.display())
-        }
-        _ if config.model_path.is_some() => crate::diag!(
-            "asset: character selected path={}",
-            config.model_path.as_deref().unwrap_or_default()
-        ),
-        _ => crate::diag!("asset: character selected none"),
-    }
-    match &selection.landmarker_id {
-        Some(id) => {
-            let path = landmarkers.iter().find_map(|entry| match entry {
-                assets::scan::Entry::Valid {
-                    id: found, path, ..
-                } if found == id => Some(path),
-                _ => None,
-            });
-            match path {
-                Some(path) => {
-                    crate::diag!("asset: landmarker selected id={id} path={}", path.display())
-                }
-                None => crate::diag!("asset: landmarker selected id={id} path=unknown"),
-            }
-        }
-        None => crate::diag!("asset: landmarker selected none"),
-    }
+    let character_label = match (&selection.character_id, &selection.character_path) {
+        (Some(id), _) => id.as_str(),
+        (None, Some(path)) => path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("?"),
+        (None, None) => config.model_path.as_deref().unwrap_or("none"),
+    };
+    let landmarker_label = selection.landmarker_id.as_deref().unwrap_or("none");
+    crate::diag!(
+        "{} character {}  landmarker {}  texture cpu",
+        crate::logging::tag::MODEL,
+        character_label,
+        landmarker_label
+    );
 
     let model = selection.landmarker_id.as_deref().and_then(|id| {
         let path = landmarkers.iter().find_map(|entry| match entry {
@@ -124,7 +112,10 @@ pub(crate) fn run(settings: Settings, raw_args: Vec<String>) -> Result<(), Box<d
                 files,
             }),
             Err(error) => {
-                crate::diag!("asset: landmarker id={id} cannot be loaded: {error}");
+                crate::diag!(
+                    "{} landmarker id={id} cannot be loaded: {error}",
+                    crate::logging::tag::WARN_MODEL
+                );
                 None
             }
         }
@@ -157,20 +148,21 @@ pub(crate) fn run(settings: Settings, raw_args: Vec<String>) -> Result<(), Box<d
     let (_, plan_warnings) = runtime.resolve();
     warnings.extend(plan_warnings);
     for warning in &warnings {
-        crate::diag!("config: {warning}");
+        crate::diag!("{} config: {warning}", crate::logging::tag::WARN);
     }
 
     let ctx = pollster::block_on(GpuContext::new(render_index, &gpus))
         .map_err(|error| format!("failed to initialize GPU: {error}"))?;
 
-    if config.profile {
+    if config.profile && settings_store.settings.debug {
         let device = ctx.device.clone();
         std::thread::spawn(move || {
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(5));
                 if let Some(report) = device.generate_allocator_report() {
                     crate::diag!(
-                        "profile-vram: allocated {} reserved {} (wgpu allocator)",
+                        "{} vram allocated {} reserved {}",
+                        crate::logging::tag::DEBUG_RENDER,
                         report.total_allocated_bytes,
                         report.total_reserved_bytes
                     );
@@ -276,11 +268,17 @@ fn start_camera_at_launch(
     {
         Ok(Ok(devices)) => devices,
         Ok(Err(error)) => {
-            crate::diag!("camera: auto-start device list failed: {error}");
+            crate::diag!(
+                "{} auto-start device list failed: {error}",
+                crate::logging::tag::WARN_CAMERA
+            );
             return;
         }
         Err(error) => {
-            crate::diag!("camera: auto-start device list timed out: {error}");
+            crate::diag!(
+                "{} auto-start device list timed out: {error}",
+                crate::logging::tag::WARN_CAMERA
+            );
             return;
         }
     };
@@ -304,6 +302,9 @@ fn start_camera_at_launch(
         fps: config.camera.fps,
         format: config.camera.format.clone(),
     }) {
-        crate::diag!("camera: auto-start failed for index {index}: {error}");
+        crate::diag!(
+            "{} auto-start failed for index {index}: {error}",
+            crate::logging::tag::WARN_CAMERA
+        );
     }
 }

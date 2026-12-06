@@ -15,6 +15,29 @@ static LOG_FILE: Mutex<Option<File>> = Mutex::new(None);
 #[cfg(test)]
 static TEST_LOCK: Mutex<()> = Mutex::new(());
 
+const BANNER_RULE: &str = "==========================================================";
+
+/// Fixed prefixes for the tagged debug log. Static strings, so a line costs
+/// nothing until it is printed.
+pub(crate) mod tag {
+    pub(crate) const CAMERA: &str = "[INFO][CAMERA]   ";
+    pub(crate) const MODEL: &str = "[INFO][MODEL]    ";
+    pub(crate) const RENDER: &str = "[INFO][RENDER]   ";
+    pub(crate) const TRACK: &str = "[INFO][TRACK]    ";
+    pub(crate) const EFFECT: &str = "[INFO][EFFECT]   ";
+    pub(crate) const WARN: &str = "[WARN]           ";
+    pub(crate) const WARN_CAMERA: &str = "[WARN][CAMERA]   ";
+    pub(crate) const WARN_RENDER: &str = "[WARN][RENDER]   ";
+    pub(crate) const DEBUG_CAMERA: &str = "[DEBUG][CAMERA]  ";
+    pub(crate) const DEBUG_MODEL: &str = "[DEBUG][MODEL]   ";
+    pub(crate) const DEBUG_RENDER: &str = "[DEBUG][RENDER]  ";
+    pub(crate) const DEBUG_TRACK: &str = "[DEBUG][TRACK]   ";
+    pub(crate) const DEBUG_EFFECT: &str = "[DEBUG][EFFECT]  ";
+    pub(crate) const WARN_MODEL: &str = "[WARN][MODEL]    ";
+    pub(crate) const WARN_TRACK: &str = "[WARN][TRACK]    ";
+    pub(crate) const WARN_EFFECT: &str = "[WARN][EFFECT]   ";
+}
+
 pub(crate) fn enable(debug: bool) {
     ENABLED.store(debug, Ordering::Release);
     READY.store(true, Ordering::Release);
@@ -27,6 +50,10 @@ pub(crate) fn enable(debug: bool) {
     {
         *LOG_FILE.lock().unwrap() = Some(file);
     }
+    emit(format!(
+        "{BANNER_RULE}\n ARGON v{}  debug mode\n{BANNER_RULE}",
+        env!("CARGO_PKG_VERSION")
+    ));
     let pending = std::mem::take(&mut *BUFFER.lock().unwrap());
     for message in pending {
         emit(message);

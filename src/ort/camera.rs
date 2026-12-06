@@ -22,7 +22,10 @@ pub fn open_camera(config: CameraSetup) -> Result<Camera, Box<dyn Error>> {
         name => match name.parse::<FrameFormat>() {
             Ok(format) => Some(format),
             Err(_) => {
-                crate::diag!("camera: format '{name}' is unavailable; using the device default");
+                crate::diag!(
+                    "{} format '{name}' is unavailable; using the device default",
+                    crate::logging::tag::WARN_CAMERA
+                );
                 None
             }
         },
@@ -42,7 +45,10 @@ pub fn open_camera(config: CameraSetup) -> Result<Camera, Box<dyn Error>> {
         (format_mismatch, f.frame_rate().abs_diff(fps), dist)
     });
     if formats.is_empty() {
-        crate::diag!("camera: no mode with >=10 fps found; using whatever the device gives");
+        crate::diag!(
+            "{} no mode with >=10 fps found; using whatever the device gives",
+            crate::logging::tag::WARN_CAMERA
+        );
     }
     if crate::logging::enabled() {
         let modes = formats
@@ -58,7 +64,7 @@ pub fn open_camera(config: CameraSetup) -> Result<Camera, Box<dyn Error>> {
             })
             .collect::<Vec<_>>()
             .join(" ");
-        crate::diag!("camera: modes={modes}");
+        crate::diag!("{} modes={modes}", crate::logging::tag::DEBUG_CAMERA);
     }
     for format in formats.iter().take(12) {
         // The replacement API repeats the negotiation that fails on these cameras.
@@ -69,18 +75,27 @@ pub fn open_camera(config: CameraSetup) -> Result<Camera, Box<dyn Error>> {
     }
 
     camera.open_stream()?;
+    let delivered = camera.resolution();
+    let requested_label = if config.format.trim().is_empty() {
+        "auto"
+    } else {
+        config.format.as_str()
+    };
+    let applied = delivered.width() == config.width
+        && delivered.height() == config.height
+        && requested.is_none_or(|want| want == camera.frame_format());
     crate::diag!(
-        "camera: {} at {} (readback {} @ {} {}) frame conversion=cpu-rgba (reason: capture formats are not RGBA) requested {}x{} @ {} {} index={} (camera.index/camera.width/camera.height/camera.fps/camera.format)",
+        "{} {}  {}x{} {}  (requested {}x{} {}: {})  capture {} fps, frame conversion cpu-rgba",
+        crate::logging::tag::CAMERA,
         camera.info().human_name(),
-        camera.resolution(),
-        camera.resolution(),
-        camera.frame_rate(),
+        delivered.width(),
+        delivered.height(),
         camera.frame_format(),
         config.width,
         config.height,
-        fps,
-        config.format,
-        config.index,
+        requested_label,
+        if applied { "applied" } else { "not applied" },
+        camera.frame_rate(),
     );
     Ok(camera)
 }

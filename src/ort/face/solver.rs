@@ -88,13 +88,15 @@ impl FaceSolver {
         if layout.image_right_iris().is_none() {
             NO_GAZE.call_once(|| {
                 crate::diag!(
-                    "tracking: gaze unavailable on 468-point landmarks; eye-x/y stay at rest"
+                    "{} gaze unavailable on 468-point landmarks; eye-x/y stay at rest",
+                    crate::logging::tag::WARN_TRACK
                 );
             });
         }
         LAYOUT_LOGGED.call_once(|| {
             crate::diag!(
-                "tracking: landmark layout count={} irises={}",
+                "{} landmark layout count={} irises={}",
+                crate::logging::tag::DEBUG_TRACK,
                 layout.count(),
                 layout.image_left_iris().is_some()
             );

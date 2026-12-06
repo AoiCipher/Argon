@@ -52,14 +52,16 @@ impl GpuContext {
             match crate::gpu::find_wgpu_match(gpus, index, &infos) {
                 Ok(matched) => {
                     crate::diag!(
-                        "render: on gpu {index} ({}) via gpu.render",
+                        "{} on gpu {index} ({}) via gpu.render",
+                        crate::logging::tag::DEBUG_RENDER,
                         infos[matched].name
                     );
                     picked = Some(adapters[matched].clone());
                 }
                 Err(reason) => {
                     crate::diag!(
-                        "render: gpu.render={index} not usable: {reason}; using the automatic choice"
+                        "{} gpu.render={index} not usable: {reason}; using the automatic choice",
+                        crate::logging::tag::WARN_RENDER
                     );
                 }
             }
@@ -70,7 +72,8 @@ impl GpuContext {
             for (index, adapter) in adapters.iter().enumerate() {
                 let info = adapter.get_info();
                 crate::diag!(
-                    "gpu #{}: {} ({:?}, {:?})",
+                    "{} gpu #{}: {} ({:?}, {:?})",
+                    crate::logging::tag::DEBUG_RENDER,
                     index,
                     info.name,
                     info.backend,
@@ -89,7 +92,8 @@ impl GpuContext {
         // wrong pick is visible instead of guessed at.
         let info = adapter.get_info();
         crate::diag!(
-            "render: using {} ({:?}, {:?})",
+            "{} using {} ({:?}, {:?})",
+            crate::logging::tag::DEBUG_RENDER,
             info.name,
             info.backend,
             info.device_type

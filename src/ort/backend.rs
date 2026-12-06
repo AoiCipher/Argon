@@ -159,11 +159,17 @@ impl service::Inference for SessionInference {
         let solve_us = solve_started.elapsed().as_micros().min(u32::MAX as u128) as u32;
         let solve_ms = solve_us as f32 / 1000.0;
         if self.solver.is_calibrated() {
-            CALIBRATION_LOGGED.call_once(|| crate::diag!("tracking: neutral face captured"));
+            CALIBRATION_LOGGED.call_once(|| {
+                crate::diag!("{} neutral face captured", crate::logging::tag::DEBUG_TRACK)
+            });
         }
         if tracking.active {
             FIRST_FRAME_LOGGED.call_once(|| {
-                crate::diag!("tracking: first frame channels={:?}", tracking.values())
+                crate::diag!(
+                    "{} first frame channels={:?}",
+                    crate::logging::tag::DEBUG_TRACK,
+                    tracking.values()
+                )
             });
         }
         if self.timers.enabled() {
@@ -277,11 +283,18 @@ pub(crate) fn camera_service(
                 };
                 match footage {
                     Ok(camera) => {
-                        crate::diag!("camera: using footage {}", path.display());
+                        crate::diag!(
+                            "{} using footage {}",
+                            crate::logging::tag::DEBUG_CAMERA,
+                            path.display()
+                        );
                         source::AnyCamera::Footage(camera)
                     }
                     Err(error) => {
-                        crate::diag!("camera: fake camera failed: {error}; using real camera");
+                        crate::diag!(
+                            "{} fake camera failed: {error}; using real camera",
+                            crate::logging::tag::WARN_CAMERA
+                        );
                         source::AnyCamera::Real(source::RealCamera::default())
                     }
                 }
@@ -294,14 +307,15 @@ pub(crate) fn camera_service(
                 return Err("no valid landmarker selection".into());
             };
             crate::diag!(
-                "camera: landmarker id={} detect={} mesh={}",
+                "{} landmarker id={} detect={} mesh={}",
+                crate::logging::tag::DEBUG_TRACK,
                 model.id,
                 model.files.detect_path.display(),
                 model.files.mesh_path.display()
             );
             let (plan, warnings) = runtime.resolve();
             for warning in warnings {
-                crate::diag!("config: {warning}");
+                crate::diag!("{} config: {warning}", crate::logging::tag::WARN);
             }
             let env = environment()?;
             let runtime_gpus = runtime.gpus().to_vec();
@@ -320,7 +334,7 @@ pub(crate) fn camera_service(
                 label,
                 no_infer,
                 solver: FaceSolver::new(),
-                timers: StageTimers::new(profile),
+                timers: StageTimers::new(profile || debug),
                 gate: TrackingGate::new(),
                 gate_config,
                 filter: ChannelFilters::new(),

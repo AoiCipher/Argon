@@ -175,7 +175,6 @@ fn try_candidate(
             "cpu baseline (reason: requested or no GPU candidate proved itself)".to_string(),
         );
     }
-
     let expected = provider_name(candidate.ep).unwrap_or_default().to_string();
     let eps = dispatches(candidate);
 
@@ -220,13 +219,19 @@ fn try_candidate(
             Ok(name) => match profile_counts(Path::new(&name)) {
                 Ok(counts) => counts,
                 Err(error) => {
-                    diag!("profile unusable: {error}");
+                    diag!(
+                        "{} profile unusable: {error}",
+                        crate::logging::tag::WARN_TRACK
+                    );
                     profiling_worked = false;
                     continue;
                 }
             },
             Err(error) => {
-                diag!("session profiling unavailable: {error}");
+                diag!(
+                    "{} session profiling unavailable: {error}",
+                    crate::logging::tag::WARN_TRACK
+                );
                 profiling_worked = false;
                 continue;
             }
@@ -242,7 +247,10 @@ fn try_candidate(
             }
         }
         // One line per model so a CPU fallback cannot hide behind the other.
-        diag!("{model} session: {session_seen} nodes {counts:?}");
+        diag!(
+            "{} {model} session: {session_seen} nodes {counts:?}",
+            crate::logging::tag::DEBUG_TRACK
+        );
     }
     if profiling_worked && seen > 0 {
         if on_expected == 0 {
@@ -336,7 +344,8 @@ pub fn create_landmarker(
         let candidate = queue[next].clone();
         next += 1;
         crate::diag!(
-            "trying execution provider: {}",
+            "{} trying execution provider: {}",
+            crate::logging::tag::DEBUG_TRACK,
             candidate_label(&candidate, gpus)
         );
         match try_candidate(env, detect_path, mesh_path, &candidate) {
@@ -349,18 +358,27 @@ pub fn create_landmarker(
                             format!("{label} was verified but its final session failed: {error}")
                         },
                     )?;
-                crate::diag!("face landmarker: {label} - {note}");
+                crate::diag!(
+                    "{} face landmarker {}  ({note})",
+                    crate::logging::tag::TRACK,
+                    label
+                );
                 return Ok((
                     std::sync::Arc::new(std::sync::Mutex::new(landmarker)),
                     label,
                 ));
             }
             Err(reason) => {
-                crate::diag!("{} rejected: {reason}", candidate_label(&candidate, gpus));
+                crate::diag!(
+                    "{} {} rejected: {reason}",
+                    crate::logging::tag::WARN_TRACK,
+                    candidate_label(&candidate, gpus)
+                );
                 if pinned_failed && !demoted {
                     demoted = true;
                     crate::diag!(
-                        "config: requested landmarker provider rejected: {reason}; using automatic detection instead"
+                        "{} requested landmarker provider rejected: {reason}; using automatic detection instead",
+                        crate::logging::tag::WARN_TRACK
                     );
                     queue.extend(
                         gpu::rank_candidates(gpus).into_iter().filter(|c| {

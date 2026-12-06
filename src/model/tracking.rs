@@ -464,7 +464,8 @@ impl TrackingBinding {
                 .map(|meta| meta.id.as_str())
                 .unwrap_or("?");
             diag!(
-                "tracking: uid={} id={} input={} range=[{},{}]->[{},{}] blink={} breath={} eye={}",
+                "{} uid={} id={} input={} range=[{},{}]->[{},{}] blink={} breath={} eye={}",
+                crate::logging::tag::DEBUG_TRACK,
                 mapping.output_uid,
                 id,
                 mapping.input_index,
@@ -482,7 +483,11 @@ impl TrackingBinding {
             .filter(|meta| self.drives(meta.uid))
             .map(|meta| meta.id.as_str())
             .collect();
-        diag!("tracking: driven={}", driven.join(","));
+        diag!(
+            "{} driven={}",
+            crate::logging::tag::DEBUG_TRACK,
+            driven.join(",")
+        );
     }
 
     /// Output uids driven by the two eye-open channels, when present.

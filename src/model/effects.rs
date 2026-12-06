@@ -14,7 +14,10 @@ impl EffectMode {
             "always" => Self::Always,
             "auto" => Self::Auto,
             other => {
-                crate::diag!("config: unknown effect mode '{other}'; using auto");
+                crate::diag!(
+                    "{} unknown effect mode '{other}'; using auto",
+                    crate::logging::tag::WARN_EFFECT
+                );
                 Self::Auto
             }
         }
@@ -54,7 +57,11 @@ impl EffectModes {
             eye_close_raw: settings.tracking.eye_close_raw,
             debug: settings.debug,
         };
-        crate::diag!("effects: blink={}", modes.blink.label());
+        crate::diag!(
+            "{} blink {}",
+            crate::logging::tag::EFFECT,
+            modes.blink.label()
+        );
         modes
     }
 

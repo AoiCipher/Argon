@@ -139,14 +139,16 @@ impl ModelScene {
         match Self::load(ctx, format, path, max_texture_dim, settings) {
             Ok((scene, textures)) => {
                 crate::diag!(
-                    "model: ModelScene::new id={id} path={} textures={textures} texture_decode=cpu (reason: PNG files decode before upload) status=ok",
+                    "{} loaded id={id} path={} textures={textures} texture cpu",
+                    crate::logging::tag::DEBUG_MODEL,
                     path.display()
                 );
                 Ok(scene)
             }
             Err(error) => {
                 crate::diag!(
-                    "model: ModelScene::new id={id} path={} status=error error={error}",
+                    "{} load failed id={id} path={} error={error}",
+                    crate::logging::tag::WARN_MODEL,
                     path.display()
                 );
                 Err(error)
@@ -168,7 +170,8 @@ impl ModelScene {
         let mut bundle = ModelBundle::load(path);
         bundle.infer_body = settings.tracking.infer_body;
         crate::diag!(
-            "bundle: mappings={} inputs={} groups={} hotkeys={} motions={} motion_keyed={} physics_settings={} physics_outputs={} warnings={}",
+            "{} bundle mappings={} inputs={} groups={} hotkeys={} motions={} motion_keyed={} physics_settings={} physics_outputs={} warnings={}",
+            crate::logging::tag::DEBUG_MODEL,
             bundle.parameters.len(),
             bundle.input_names.len(),
             bundle.groups.len(),
@@ -180,10 +183,11 @@ impl ModelScene {
             bundle.warnings.len()
         );
         for warning in &bundle.warnings {
-            crate::diag!("bundle: warning: {warning}");
+            crate::diag!("{} {warning}", crate::logging::tag::WARN_MODEL);
         }
         crate::diag!(
-            "default-mapping: {}",
+            "{} default-mapping {}",
+            crate::logging::tag::DEBUG_MODEL,
             if bundle.parameters.is_empty() {
                 "active"
             } else {
@@ -226,7 +230,11 @@ impl ModelScene {
         );
 
         let mut host = ParamHost::new(renderer.params());
-        crate::diag!("model: param registry size={}", host.registry().len());
+        crate::diag!(
+            "{} params={}",
+            crate::logging::tag::DEBUG_MODEL,
+            host.registry().len()
+        );
 
         let binding = TrackingBinding::new(&bundle, host.registry());
         let probe_mouth_uid =
@@ -238,12 +246,13 @@ impl ModelScene {
         let probe_angle_uid =
             binding.output_for_input(TrackingFrame::input_index("FaceAngleX").unwrap());
         crate::diag!(
-            "tracking: mappings={} warnings={}",
+            "{} mappings={} warnings={}",
+            crate::logging::tag::DEBUG_TRACK,
             binding.active_count(),
             binding.warnings().len()
         );
         for warning in binding.warnings() {
-            crate::diag!("tracking: warning: {warning}");
+            crate::diag!("{} {warning}", crate::logging::tag::WARN_TRACK);
         }
         if debug {
             binding.dump(host.registry());
@@ -261,7 +270,10 @@ impl ModelScene {
         );
         mouth_shape.parse(&settings.effects.mouth_shape);
         if !mouth_shape.available() {
-            crate::diag!("mouth-shape: model has no mouth parameters; controls disabled");
+            crate::diag!(
+                "{} mouth-shape model has no mouth parameters; controls disabled",
+                crate::logging::tag::WARN_MODEL
+            );
         }
         let targets: Vec<&str> = blink
             .targets()
@@ -269,7 +281,8 @@ impl ModelScene {
             .filter_map(|&uid| host.registry().get(uid).map(|meta| meta.id.as_str()))
             .collect();
         crate::diag!(
-            "blink: targets={} ids={}",
+            "{} blink targets={} ids={}",
+            crate::logging::tag::DEBUG_EFFECT,
             blink.targets().len(),
             targets.join(",")
         );
@@ -277,7 +290,8 @@ impl ModelScene {
         let physics = PhysicsBridge::new(&model, host.registry(), &bundle, &host);
         if let Some(bridge) = &physics {
             crate::diag!(
-                "physics: engine engaged options={} rotation_boost={} inputs={} outputs={} warnings={}",
+                "{} physics engaged options={} rotation_boost={} inputs={} outputs={} warnings={}",
+                crate::logging::tag::DEBUG_MODEL,
                 PhysicsBridge::options_label(),
                 bridge.rotation_boost(),
                 bridge.input_key_count(),
@@ -285,10 +299,13 @@ impl ModelScene {
                 bridge.warnings().len()
             );
             for warning in bridge.warnings() {
-                crate::diag!("physics: warning: {warning}");
+                crate::diag!("{} {warning}", crate::logging::tag::WARN_MODEL);
             }
         } else {
-            crate::diag!("physics: engine not engaged (disabled or missing physics3)");
+            crate::diag!(
+                "{} physics not engaged (disabled or missing physics3)",
+                crate::logging::tag::DEBUG_MODEL
+            );
         }
 
         let expressions: BTreeMap<String, Vec<(u32, f32, String)>> = bundle
@@ -417,7 +434,7 @@ impl ModelScene {
                     if self.jitter.report_due()
                         && let Some(line) = self.jitter.report()
                     {
-                        crate::diag!("{line}");
+                        crate::diag!("{} {line}", crate::logging::tag::DEBUG_TRACK);
                     }
                 }
                 let age_ms = sample
@@ -429,7 +446,8 @@ impl ModelScene {
                     .unwrap_or(0);
                 let gates = sample.map_or(Default::default(), |sample| sample.gate_stats);
                 crate::diag!(
-                    "tracking-metrics: active={} weight={:.2} age_ms={} sequence={} solve_us={} eye_ratio={:.3} gate_epoch={} accepted={} held={} rejected={} rejected_presence={} rejected_area={} rejected_eye_ratio={} rejected_head_speed={} rejected_channel_jump={} presence_min={:.3} presence_mean={:.3} channels={:?}",
+                    "{} tracking-metrics active={} weight={:.2} age_ms={} sequence={} solve_us={} eye_ratio={:.3} gate_epoch={} accepted={} held={} rejected={} rejected_presence={} rejected_area={} rejected_eye_ratio={} rejected_head_speed={} rejected_channel_jump={} presence_min={:.3} presence_mean={:.3} channels={:?}",
+                    crate::logging::tag::DEBUG_TRACK,
                     tracking.active,
                     tracking.weight,
                     age_ms,
@@ -454,7 +472,8 @@ impl ModelScene {
         if tracking.active != self.tracking_active {
             self.tracking_active = tracking.active;
             crate::diag!(
-                "tracking: active={} weight={:.2}",
+                "{} active={} weight={:.2}",
+                crate::logging::tag::DEBUG_TRACK,
                 tracking.active,
                 tracking.weight
             );
@@ -534,13 +553,15 @@ impl ModelScene {
                 let mouth_param = self.probe_mouth_uid.map_or(0.0, |uid| self.host.get(uid));
                 let gaze_param = self.probe_gaze_uid.map_or(0.0, |uid| self.host.get(uid));
                 crate::diag!(
-                    "probe: MouthOpen raw={:.3} solved={:.3} param={:.3}",
+                    "{} probe MouthOpen raw={:.3} solved={:.3} param={:.3}",
+                    crate::logging::tag::DEBUG_TRACK,
                     raw[mouth],
                     solved[mouth],
                     mouth_param
                 );
                 crate::diag!(
-                    "probe: EyeRightX raw={:.3} solved={:.3} param={:.3}",
+                    "{} probe EyeRightX raw={:.3} solved={:.3} param={:.3}",
+                    crate::logging::tag::DEBUG_TRACK,
                     raw[gaze],
                     solved[gaze],
                     gaze_param
@@ -564,7 +585,8 @@ impl ModelScene {
         if crate::logging::enabled() && self.logged_size != Some(size_key) {
             self.logged_size = Some(size_key);
             crate::diag!(
-                "render: window={width}x{height} dpi={:.2} zoom={:.2} target={rw}x{rh} sampler=linear/linear/linear aniso={} msaa=1",
+                "{} window={width}x{height} dpi={:.2} zoom={:.2} target={rw}x{rh} sampler=linear/linear/linear aniso={} msaa=1",
+                crate::logging::tag::DEBUG_RENDER,
                 self.dpi_scale,
                 self.view_zoom,
                 self.render_anisotropy
@@ -875,7 +897,10 @@ impl ModelScene {
     /// Enable periodic tracking debug metrics.
     pub fn enable_tracking_metrics(&mut self) {
         self.tracking_metrics = true;
-        crate::diag!("tracking: debug metrics enabled");
+        crate::diag!(
+            "{} tracking metrics enabled",
+            crate::logging::tag::DEBUG_TRACK
+        );
     }
 }
 
