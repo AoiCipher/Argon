@@ -1,5 +1,7 @@
 //! Background image/video handling for the model window.
 
+mod cache;
+
 use std::path::Path;
 
 pub struct BackgroundImage {
@@ -77,7 +79,10 @@ impl Background {
     }
 
     pub fn load_video(ctx: &crate::renderer::GpuContext, path: &Path) -> Result<Self, String> {
-        let mut player = VideoPlayer::new(path)?;
+        // One-time 720p copy: software decode of a large source is over the CPU
+        // budget, so playback reads a smaller re-encode when one can be built.
+        let playback_path = cache::resolve(path);
+        let mut player = VideoPlayer::new(&playback_path)?;
         player.open_decode(ctx)?;
         player.decode_one(ctx);
         if !player.has_frame() {
