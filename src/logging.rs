@@ -36,6 +36,12 @@ pub(crate) fn enabled() -> bool {
     ENABLED.load(Ordering::Acquire)
 }
 
+/// True while diagnostics can still end up somewhere: enabled after startup, or
+/// buffered before startup. False means the message can be skipped entirely.
+pub(crate) fn active() -> bool {
+    ENABLED.load(Ordering::Acquire) || !READY.load(Ordering::Acquire)
+}
+
 pub(crate) fn emit(message: impl AsRef<str>) {
     let message = message.as_ref();
     if ENABLED.load(Ordering::Acquire) {
@@ -91,9 +97,11 @@ pub(crate) fn now_ms() -> u128 {
 
 #[macro_export]
 macro_rules! diag {
-    ($($arg:tt)*) => {
-        $crate::logging::emit(format!($($arg)*))
-    };
+    ($($arg:tt)*) => {{
+        if $crate::logging::active() {
+            $crate::logging::emit(format!($($arg)*))
+        }
+    }};
 }
 
 /// Output of CLI utility flags. Always reaches the terminal, even when debug is off.
