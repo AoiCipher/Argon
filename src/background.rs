@@ -131,7 +131,6 @@ pub struct VideoPlayer {
     height: u32,
     texture: Option<Box<VideoTexture>>,
     eof: bool,
-    open_logged: bool,
 }
 
 /// Decoded video on the GPU. YUV planes are upsampled and converted in the
@@ -248,7 +247,6 @@ impl VideoPlayer {
             height: 0,
             texture: None,
             eof: false,
-            open_logged: false,
         })
     }
 
@@ -274,13 +272,10 @@ impl VideoPlayer {
         self.demuxer = Some(demuxer);
         self.decoder = Some(decoder);
         self.eof = false;
-        if !self.open_logged {
-            self.open_logged = true;
-            crate::diag!(
-                "video: decode on CPU (reason: this build has only the software decoder) path={} color=gpu-yuv-planes when YUV420P",
-                self.path.display()
-            );
-        }
+        crate::diag!(
+            "video: opened {} (decode=cpu/oxideav, color=gpu-yuv-planes when YUV420P)",
+            self.path.display()
+        );
         Ok(())
     }
 
@@ -298,9 +293,21 @@ impl VideoPlayer {
         }
         loop {
             if self.eof {
+                self.eof = false;
+                // Loop by seeking the open file; reopening it every pass costs a
+                // file open and decoder setup for no reason.
+                let seeked =
+                    self.demuxer.as_mut().is_some_and(|demuxer| {
+                        demuxer.seek_to(self.stream_index as u32, 0).is_ok()
+                    }) && self
+                        .decoder
+                        .as_mut()
+                        .is_some_and(|decoder| decoder.reset().is_ok());
+                if seeked {
+                    continue;
+                }
                 self.demuxer = None;
                 self.decoder = None;
-                self.eof = false;
                 if self.open_decode(ctx).is_err() {
                     return;
                 }
