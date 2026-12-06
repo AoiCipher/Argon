@@ -658,8 +658,10 @@ impl ApplicationHandler<UserEvent> for WindowManager {
 
                     state.window.pre_present_notify();
                     frame.present();
-                    self.frame_trace
-                        .line(format_args!("{} present", crate::logging::now_ms()));
+                    if self.frame_trace.enabled() {
+                        self.frame_trace
+                            .line(format_args!("{} present", crate::logging::now_ms()));
+                    }
                 }
                 Content::Camera { target, view } => {
                     // Camera render failures must not close the main model window.

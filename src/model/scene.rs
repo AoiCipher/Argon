@@ -493,21 +493,24 @@ impl ModelScene {
             self.host.write_all(driver);
         }
 
-        let sample = self.tracking.sample();
-        let values = tracking.frame.values();
-        let solved = values[6];
-        let applied = self.probe_angle_uid.map_or(0.0, |uid| self.host.get(uid));
-        let eye = values[4];
-        let eye_applied = self.probe_gaze_uid.map_or(0.0, |uid| self.host.get(uid));
-        let eye_y = values[5];
-        let eye_y_applied = self.probe_eye_y_uid.map_or(0.0, |uid| self.host.get(uid));
-        self.motion_trace.line(format_args!(
-            "{} seq={} solve={} solved={solved:.5} param={applied:.5} eye={eye:.5} eye_param={eye_applied:.5} eye_y={eye_y:.5} eye_y_param={eye_y_applied:.5}",
-            now_ms(),
-            sample.map_or(0, |sample| sample.sequence),
-            sample.map_or(0, |sample| sample.solve_us),
-        ));
+        if self.motion_trace.enabled() {
+            let sample = self.tracking.sample();
+            let values = tracking.frame.values();
+            let solved = values[6];
+            let applied = self.probe_angle_uid.map_or(0.0, |uid| self.host.get(uid));
+            let eye = values[4];
+            let eye_applied = self.probe_gaze_uid.map_or(0.0, |uid| self.host.get(uid));
+            let eye_y = values[5];
+            let eye_y_applied = self.probe_eye_y_uid.map_or(0.0, |uid| self.host.get(uid));
+            self.motion_trace.line(format_args!(
+                "{} seq={} solve={} solved={solved:.5} param={applied:.5} eye={eye:.5} eye_param={eye_applied:.5} eye_y={eye_y:.5} eye_y_param={eye_y_applied:.5}",
+                now_ms(),
+                sample.map_or(0, |sample| sample.sequence),
+                sample.map_or(0, |sample| sample.solve_us),
+            ));
+        }
         if self.param_trace.enabled() {
+            let sample = self.tracking.sample();
             let mut line = format!(
                 "{} seq={}",
                 now_ms(),

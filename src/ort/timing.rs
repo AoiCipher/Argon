@@ -26,6 +26,9 @@ impl StageTimers {
             }),
         }
     }
+    pub(super) fn enabled(&self) -> bool {
+        self.inner.is_some()
+    }
     pub(super) fn record(&mut self, took_ms: [f32; 6]) {
         let Some(s) = &mut self.inner else { return };
         s.frames += 1;

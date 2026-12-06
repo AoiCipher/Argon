@@ -3,9 +3,10 @@
 
 use std::fmt;
 use std::fs::File;
-use std::io::Write;
+use std::io::{BufWriter, Write};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static READY: AtomicBool = AtomicBool::new(false);
@@ -62,9 +63,10 @@ pub(crate) fn cli(message: impl AsRef<str>) {
 }
 
 /// Optional line trace for timing checks. Only a debug session with an explicit
-/// output path opens a file.
+/// output path opens a file. Lines are buffered and flushed once a second.
 pub(crate) struct Trace {
-    file: Option<File>,
+    file: Option<BufWriter<File>>,
+    last_flush: Instant,
 }
 
 impl Trace {
@@ -72,8 +74,12 @@ impl Trace {
         let file = enabled
             .then(|| std::env::var_os(key))
             .flatten()
-            .and_then(|path| File::create(path).ok());
-        Self { file }
+            .and_then(|path| File::create(path).ok())
+            .map(|file| BufWriter::with_capacity(64 * 1024, file));
+        Self {
+            file,
+            last_flush: Instant::now(),
+        }
     }
 
     pub(crate) fn enabled(&self) -> bool {
@@ -83,7 +89,10 @@ impl Trace {
     pub(crate) fn line(&mut self, line: fmt::Arguments<'_>) {
         if let Some(file) = &mut self.file {
             let _ = writeln!(file, "{line}");
-            let _ = file.flush();
+            if self.last_flush.elapsed().as_secs() >= 1 {
+                let _ = file.flush();
+                self.last_flush = Instant::now();
+            }
         }
     }
 }
