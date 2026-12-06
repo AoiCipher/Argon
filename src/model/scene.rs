@@ -473,7 +473,7 @@ impl ModelScene {
             &self.active_keys,
             dt,
             self.effect_modes,
-            Some(&mut self.effect_debug),
+            self.effect_modes.debug().then_some(&mut self.effect_debug),
         );
         for (uid, value, blend) in expression {
             let Some(meta) = self.host.registry().get(uid).cloned() else {

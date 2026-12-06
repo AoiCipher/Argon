@@ -64,21 +64,20 @@ pub(crate) fn drive_effects(
             "ParamAngleZ",
             "ParamBodyAngleX",
         ];
-        let head = ids.map(|id| {
-            host.registry().uid_of(id).map_or(0.0, |uid| {
-                binding.effect_weight(uid, &tracking.frame, tracking.weight)
-            })
+        debug.tick(dt, modes, eyes, || {
+            let head = ids.map(|id| {
+                host.registry().uid_of(id).map_or(0.0, |uid| {
+                    binding.effect_weight(uid, &tracking.frame, tracking.weight)
+                })
+            });
+            let final_eyes = targets.map(|uid| uid.map_or(0.0, |uid| host.get(uid)));
+            (
+                blink.factor(),
+                blink_weights.iter().copied().fold(0.0f32, f32::max),
+                final_eyes,
+                head,
+            )
         });
-        let final_eyes = targets.map(|uid| uid.map_or(0.0, |uid| host.get(uid)));
-        debug.tick(
-            dt,
-            modes,
-            eyes,
-            blink_weights.iter().copied().fold(0.0f32, f32::max),
-            blink.factor(),
-            final_eyes,
-            head,
-        );
     }
 }
 

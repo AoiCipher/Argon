@@ -95,25 +95,41 @@ impl EffectModes {
     }
 }
 
+type DebugValues = ([bool; 2], f32, f32, [f32; 2], [f32; 4]);
+
+/// Compare at the printed precision so a still scene stops logging.
+fn values_changed(last: &DebugValues, now: &DebugValues) -> bool {
+    let (last_eyes, last_blink, last_weight, last_final, last_head) = *last;
+    let (eyes, blink_factor, eye_weight, final_eyes, head_weights) = *now;
+    last_eyes != eyes
+        || (blink_factor - last_blink).abs() >= 0.001
+        || (eye_weight - last_weight).abs() >= 0.001
+        || final_eyes
+            .iter()
+            .zip(last_final)
+            .any(|(now, last)| (now - last).abs() >= 0.001)
+        || head_weights
+            .iter()
+            .zip(last_head)
+            .any(|(now, last)| (now - last).abs() >= 0.01)
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct EffectDebug {
     elapsed: f32,
     last_log: f32,
     invalid_eyes_for: f32,
     warned: bool,
+    last_shown: Option<DebugValues>,
 }
 
 impl EffectDebug {
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn tick(
         &mut self,
         dt: f32,
         modes: EffectModes,
         eyes: [bool; 2],
-        eye_weight: f32,
-        blink_factor: f32,
-        final_eyes: [f32; 2],
-        head_weights: [f32; 4],
+        values: impl FnOnce() -> (f32, f32, [f32; 2], [f32; 4]),
     ) {
         self.elapsed += dt;
         if eyes.iter().any(|&valid| !valid) {
@@ -129,20 +145,29 @@ impl EffectDebug {
         }
         if modes.debug() && self.elapsed - self.last_log >= 0.5 {
             self.last_log = self.elapsed;
-            crate::diag!(
-                "effects: eyes={}/{}={} blink={:.3} weight={:.3} final={:.3}/{:.3} head={:.2}/{:.2}/{:.2}/{:.2}",
-                eyes[0],
-                eyes[1],
-                eyes.iter().all(|&valid| valid),
-                blink_factor,
-                eye_weight,
-                final_eyes[0],
-                final_eyes[1],
-                head_weights[0],
-                head_weights[1],
-                head_weights[2],
-                head_weights[3],
-            );
+            let (blink_factor, eye_weight, final_eyes, head_weights) = values();
+            let shown = (eyes, blink_factor, eye_weight, final_eyes, head_weights);
+            let changed = match &self.last_shown {
+                None => true,
+                Some(last) => values_changed(last, &shown),
+            };
+            if changed {
+                self.last_shown = Some(shown);
+                crate::diag!(
+                    "effects: eyes={}/{}={} blink={:.3} weight={:.3} final={:.3}/{:.3} head={:.2}/{:.2}/{:.2}/{:.2}",
+                    eyes[0],
+                    eyes[1],
+                    eyes.iter().all(|&valid| valid),
+                    blink_factor,
+                    eye_weight,
+                    final_eyes[0],
+                    final_eyes[1],
+                    head_weights[0],
+                    head_weights[1],
+                    head_weights[2],
+                    head_weights[3],
+                );
+            }
         }
     }
 }
