@@ -1,17 +1,6 @@
 use ort::session::Session;
 use ort::value::{TensorElementType, ValueType};
 
-#[cfg(test)]
-pub(crate) fn fixture_message(message: String) -> bool {
-    crate::diag!("SKIPPED: {message}");
-    false
-}
-
-#[cfg(test)]
-pub(crate) fn fixture_present(path: &std::path::Path) -> bool {
-    path.is_file() || fixture_message(format!("{} missing", path.display()))
-}
-
 /// A single concrete f32 NCHW RGB input; H and W must be known at load time.
 pub(super) fn input_hw(session: &Session) -> Result<(u32, u32), String> {
     let inputs = session.inputs();

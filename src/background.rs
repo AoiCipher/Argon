@@ -1,5 +1,7 @@
 //! Background image/video handling for the model window.
 
+mod cache;
+
 use std::path::Path;
 
 pub struct BackgroundImage {
@@ -30,6 +32,10 @@ impl Background {
             .map_err(|e| e.to_string())?;
         let rgba = img.to_rgba8();
         let (w, h) = rgba.dimensions();
+        crate::diag!(
+            "render: background image decode on CPU (reason: encoded files decode before upload) path={} size={w}x{h}",
+            path.display()
+        );
         let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("argon.background"),
             size: wgpu::Extent3d {
@@ -73,7 +79,10 @@ impl Background {
     }
 
     pub fn load_video(ctx: &crate::renderer::GpuContext, path: &Path) -> Result<Self, String> {
-        let mut player = VideoPlayer::new(path)?;
+        // One-time 720p copy: software decode of a large source is over the CPU
+        // budget, so playback reads a smaller re-encode when one can be built.
+        let playback_path = cache::resolve(path);
+        let mut player = VideoPlayer::new(&playback_path)?;
         player.open_decode(ctx)?;
         player.decode_one(ctx);
         if !player.has_frame() {
@@ -264,7 +273,7 @@ impl VideoPlayer {
         self.stream_index = vstream.index as usize;
         let decoder =
             oxideav::StreamDecoder::open(&runtime, &vstream.params).map_err(|e| e.to_string())?;
-        // store runtime? We'll keep decoder and demuxer; codec registry not needed later.
+        // The decoder and demuxer keep what they need; the registry is not stored.
         self.demuxer = Some(demuxer);
         self.decoder = Some(decoder);
         self.eof = false;
@@ -272,7 +281,6 @@ impl VideoPlayer {
             "video: opened {} (decode=cpu/oxideav, color=gpu-yuv-planes when YUV420P)",
             self.path.display()
         );
-        // store runtime in a leak? We'll just drop; decoder already has what it needs.
         Ok(())
     }
 
@@ -290,10 +298,21 @@ impl VideoPlayer {
         }
         loop {
             if self.eof {
-                // reopen
+                self.eof = false;
+                // Loop by seeking the open file; reopening it every pass costs a
+                // file open and decoder setup for no reason.
+                let seeked =
+                    self.demuxer.as_mut().is_some_and(|demuxer| {
+                        demuxer.seek_to(self.stream_index as u32, 0).is_ok()
+                    }) && self
+                        .decoder
+                        .as_mut()
+                        .is_some_and(|decoder| decoder.reset().is_ok());
+                if seeked {
+                    continue;
+                }
                 self.demuxer = None;
                 self.decoder = None;
-                self.eof = false;
                 if self.open_decode(ctx).is_err() {
                     return;
                 }
@@ -346,10 +365,10 @@ impl VideoPlayer {
                         self.upload_rgba(ctx, &rgba, w, h);
                         if first {
                             crate::diag!(
-                                "video: using CPU RGBA conversion fallback for {}x{} ({:?})",
+                                "video: color conversion on CPU (reason: {:?} is not YUV420P) for {}x{}",
+                                format,
                                 w,
-                                h,
-                                format
+                                h
                             );
                         }
                     }
@@ -463,7 +482,6 @@ impl VideoPlayer {
 }
 
 fn yuv420_to_rgba(frame: &oxideav::core::VideoFrame, w: u32, h: u32) -> Vec<u8> {
-    // frame.planes: Y, U, V
     let y_plane = &frame.planes[0];
     let u_plane = &frame.planes[1];
     let v_plane = &frame.planes[2];
@@ -493,13 +511,4 @@ fn yuv420_to_rgba(frame: &oxideav::core::VideoFrame, w: u32, h: u32) -> Vec<u8> 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::plane_size;
-
-    #[test]
-    fn yuv_planes_are_half_size_and_round_up() {
-        assert_eq!(plane_size(0, 1920, 1080), (1920, 1080));
-        assert_eq!(plane_size(1, 1920, 1080), (960, 540));
-        assert_eq!(plane_size(2, 1919, 1081), (960, 541));
-    }
-}
+mod tests;

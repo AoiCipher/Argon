@@ -1,6 +1,6 @@
 fn main() {
     if cfg!(target_os = "macos") {
-        // ort's CoreML objects reference Apple's clang runtime availability helper.
+        // ort's CoreML objects need Apple's clang runtime; link it from the path xcrun reports.
         let output = std::process::Command::new("xcrun")
             .args(["clang", "--print-runtime-dir"])
             .output()

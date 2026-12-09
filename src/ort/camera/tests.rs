@@ -1,5 +1,19 @@
 use super::*;
 
+fn setup(width: u32, height: u32, fps: u32, format: &str) -> CameraSetup {
+    CameraSetup {
+        index: 0,
+        width,
+        height,
+        fps,
+        format: format.to_string(),
+    }
+}
+
+fn mode(width: u32, height: u32, format: FrameFormat, fps: u32) -> CameraFormat {
+    CameraFormat::new_from(width, height, format, fps)
+}
+
 #[test]
 fn dimension_distance_matches_the_old_abs_sum() {
     assert_eq!(dimension_distance((1920, 1080), (1920, 1080)), 0);
@@ -18,12 +32,52 @@ fn dimension_distance_matches_the_old_abs_sum() {
 }
 
 #[test]
-fn fps_is_primary_and_distance_breaks_ties() {
-    let key = |fps: u32, dist: u64| (-(fps as i32), dist);
-    let mut modes = vec![key(30, 3000), key(60, 500), key(60, 100), key(30, 100)];
-    modes.sort();
-    assert_eq!(
-        modes,
-        vec![key(60, 100), key(60, 500), key(30, 100), key(30, 3000)]
-    );
+fn exact_requested_mode_wins() {
+    let formats = [
+        mode(1920, 1080, FrameFormat::YUYV, 30),
+        mode(640, 480, FrameFormat::YUYV, 30),
+        mode(640, 480, FrameFormat::NV12, 30),
+    ];
+    let config = setup(640, 480, 30, "YUYV");
+    let chosen = closest_mode(&formats, &config, Some(FrameFormat::YUYV));
+    assert_eq!(chosen, Some(mode(640, 480, FrameFormat::YUYV, 30)));
+}
+
+#[test]
+fn resolution_beats_format_when_the_exact_mode_is_absent() {
+    let formats = [
+        mode(1920, 1080, FrameFormat::YUYV, 30),
+        mode(640, 480, FrameFormat::NV12, 30),
+    ];
+    let config = setup(640, 480, 30, "YUYV");
+    let chosen = closest_mode(&formats, &config, Some(FrameFormat::YUYV));
+    assert_eq!(chosen, Some(mode(640, 480, FrameFormat::NV12, 30)));
+}
+
+#[test]
+fn requested_format_wins_at_the_requested_size() {
+    let formats = [
+        mode(640, 480, FrameFormat::NV12, 30),
+        mode(640, 480, FrameFormat::YUYV, 15),
+    ];
+    let config = setup(640, 480, 30, "YUYV");
+    let chosen = closest_mode(&formats, &config, Some(FrameFormat::YUYV));
+    assert_eq!(chosen, Some(mode(640, 480, FrameFormat::YUYV, 15)));
+}
+
+#[test]
+fn frame_rate_breaks_ties_at_the_same_size() {
+    let formats = [
+        mode(640, 480, FrameFormat::YUYV, 15),
+        mode(640, 480, FrameFormat::YUYV, 60),
+    ];
+    let config = setup(640, 480, 30, "YUYV");
+    let chosen = closest_mode(&formats, &config, Some(FrameFormat::YUYV));
+    assert_eq!(chosen, Some(mode(640, 480, FrameFormat::YUYV, 15)));
+}
+
+#[test]
+fn no_supported_mode_means_no_selection() {
+    let config = setup(640, 480, 30, "YUYV");
+    assert_eq!(closest_mode(&[], &config, Some(FrameFormat::YUYV)), None);
 }

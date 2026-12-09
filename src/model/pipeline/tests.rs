@@ -6,11 +6,6 @@ use crate::model::tracking::{TrackingBinding, TrackingFrame};
 use crate::model::vowel::MouthShapeState;
 use ayagami_render::ParamInfo;
 
-fn hiyori_bundle() -> Option<ModelBundle> {
-    crate::model::character_asset("hiyori_vts/hiyori.model3.json")
-        .map(|path| ModelBundle::load(&path))
-}
-
 fn host() -> ParamHost {
     let ids = [
         "ParamAngleX",
@@ -87,9 +82,7 @@ fn run(
 
 #[test]
 fn auto_tracked_eyes_stay_at_their_neutral_default() {
-    let Some(bundle) = hiyori_bundle() else {
-        return;
-    };
+    let bundle = ModelBundle::default();
     let (h, blink, _) = run(&bundle, EffectModes::auto(), frame(), 1.0, 20.0);
     assert_eq!(
         blink.factor(),
@@ -151,9 +144,7 @@ fn detected_full_blink_closes_eyes_when_blink_is_off() {
 
 #[test]
 fn effects_off_leaves_blink_state_unmoved() {
-    let Some(bundle) = hiyori_bundle() else {
-        return;
-    };
+    let bundle = ModelBundle::default();
     let (h, blink, min_factor) = run(&bundle, EffectModes::off(), frame(), 1.0, 20.0);
     assert_eq!(blink.factor(), 1.0);
     assert_eq!(min_factor, 1.0);
@@ -163,9 +154,7 @@ fn effects_off_leaves_blink_state_unmoved() {
 
 #[test]
 fn invalid_eye_channels_let_blink_take_over() {
-    let Some(bundle) = hiyori_bundle() else {
-        return;
-    };
+    let bundle = ModelBundle::default();
     let mut frame = frame();
     frame.valid[2] = false;
     frame.valid[3] = false;
@@ -175,9 +164,7 @@ fn invalid_eye_channels_let_blink_take_over() {
 
 #[test]
 fn partial_tracking_weight_scales_only_the_neutral_relative_delta() {
-    let Some(bundle) = hiyori_bundle() else {
-        return;
-    };
+    let bundle = ModelBundle::default();
     let mut h = host();
     let binding = TrackingBinding::new(&bundle, h.registry());
     let mut blink = BlinkState::new(&bundle, h.registry());
@@ -208,9 +195,7 @@ fn partial_tracking_weight_scales_only_the_neutral_relative_delta() {
 
 #[test]
 fn mode_off_and_always_apply_regardless_of_tracking() {
-    let Some(bundle) = hiyori_bundle() else {
-        return;
-    };
+    let bundle = ModelBundle::default();
     let (off, _, _) = run(&bundle, EffectModes::off(), frame(), 1.0, 8.0);
     let eye = off.registry().uid_of("ParamEyeLOpen").unwrap();
     assert_eq!(off.get(eye), 1.0);
@@ -222,9 +207,7 @@ fn mode_off_and_always_apply_regardless_of_tracking() {
 
 #[test]
 fn active_keys_skip_blink() {
-    let Some(bundle) = hiyori_bundle() else {
-        return;
-    };
+    let bundle = ModelBundle::default();
     let mut h = host();
     let binding = TrackingBinding::new(&bundle, h.registry());
     let mut blink = BlinkState::new(&bundle, h.registry());
@@ -248,9 +231,7 @@ fn active_keys_skip_blink() {
 
 #[test]
 fn each_frame_starts_from_the_mapped_value() {
-    let Some(bundle) = hiyori_bundle() else {
-        return;
-    };
+    let bundle = ModelBundle::default();
     let mut h = host();
     let binding = TrackingBinding::new(&bundle, h.registry());
     let mut blink = BlinkState::new(&bundle, h.registry());

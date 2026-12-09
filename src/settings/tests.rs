@@ -45,15 +45,18 @@ impl Drop for Temp {
 fn face_model_round_trips_as_a_top_level_string() {
     let dir = Temp::new();
     let settings = Settings {
-        model: "hiyori/hiyori.onnx".into(),
+        model: "sample-b/sample-b.onnx".into(),
         ..Settings::default()
     };
     save(&settings, &dir.file());
     let text = std::fs::read_to_string(dir.file()).unwrap();
-    assert!(text.contains("model = \"hiyori/hiyori.onnx\""), "{text}");
+    assert!(
+        text.contains("model = \"sample-b/sample-b.onnx\""),
+        "{text}"
+    );
     let (loaded, found, warnings) = load(&dir.file());
     assert!(found && warnings.is_empty(), "{warnings:?}");
-    assert_eq!(loaded.model, "hiyori/hiyori.onnx");
+    assert_eq!(loaded.model, "sample-b/sample-b.onnx");
 }
 
 #[test]
@@ -123,7 +126,7 @@ fn patch_writes_preserve_hand_edits_and_drop_legacy_keys() {
 version = 1
 
 hide_logo = true
-last_character = \"NaraXZ\"
+last_character = \"sample-c\"
 camera_on = true
 onnx_provider = \"cpu\"
 
@@ -168,27 +171,27 @@ fn legacy_selections_migrate_to_state_toml_once() {
     let dir = Temp::new();
     std::fs::write(
         dir.file(),
-        "version = 1\nlast_character = \"hiyori_vts\"\nlast_landmarker = \"mediapipe\"\n[character]\nid = \"cheetah\"\n[last_camera]\nindex = 2\nname = \"USB Camera\"\n",
+        "version = 1\nlast_character = \"sample-b\"\nlast_landmarker = \"mediapipe\"\n[character]\nid = \"sample-a\"\n[last_camera]\nindex = 2\nname = \"USB Camera\"\n",
     )
     .unwrap();
     let (_, warnings) = load_or_create(&dir.file());
     assert!(warnings.is_empty(), "{warnings:?}");
     let session = load_session(&dir.state());
-    assert_eq!(session.last_character.as_deref(), Some("hiyori_vts"));
+    assert_eq!(session.last_character.as_deref(), Some("sample-b"));
     assert_eq!(session.last_landmarker.as_deref(), Some("mediapipe"));
     assert_eq!(session.last_camera.index, Some(2));
     assert_eq!(session.last_camera.name.as_deref(), Some("USB Camera"));
     let text = std::fs::read_to_string(dir.file()).unwrap();
     assert!(!text.contains("last_character"), "{text}");
-    assert!(!text.contains("id = \"cheetah\""), "{text}");
+    assert!(!text.contains("id = \"sample-a\""), "{text}");
     assert!(dir.keybinds().is_file());
 
     // A user-edited state file is not overwritten by the next migration.
-    std::fs::write(dir.state(), "last_character = \"NaraXZ\"\n").unwrap();
+    std::fs::write(dir.state(), "last_character = \"sample-c\"\n").unwrap();
     let _ = load_or_create(&dir.file());
     assert_eq!(
         load_session(&dir.state()).last_character.as_deref(),
-        Some("NaraXZ")
+        Some("sample-c")
     );
 }
 

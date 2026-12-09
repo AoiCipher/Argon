@@ -40,7 +40,7 @@ fn clear_key_clears_expressions_and_a_new_key_replaces_it() {
     let f10 = Keybind::parse("F10").unwrap();
     let mut defaults = std::collections::BTreeMap::new();
     defaults.insert(
-        crate::settings::key_id("NaraXZ", "smile.exp.json"),
+        crate::settings::key_id("sample-c", "smile.exp.json"),
         f9.clone(),
     );
     let mut store = KeybindStore::load(std::collections::BTreeMap::new(), Some("F9".into()));
@@ -49,21 +49,21 @@ fn clear_key_clears_expressions_and_a_new_key_replaces_it() {
     // The clear key wins over the expression sharing it and empties the
     // active list, leaving the model on its default state.
     let mut active = vec!["smile.exp.json".to_owned()];
-    let effect = binding_effect(&store, &f9, Some("NaraXZ"));
+    let effect = binding_effect(&store, &f9, Some("sample-c"));
     assert_eq!(effect, BindingEffect::ClearExpressions);
     assert!(apply_effect(&mut active, effect));
     assert!(active.is_empty());
 
-    // After rebinding, the old key only toggles its expression and never
-    // resets the list.
+    // After the clear key moves to F10, F9 toggles its expression and leaves
+    // the list alone.
     store.set_clear_all(&f10).unwrap();
-    let effect = binding_effect(&store, &f9, Some("NaraXZ"));
+    let effect = binding_effect(&store, &f9, Some("sample-c"));
     assert_eq!(effect, BindingEffect::Toggle("smile.exp.json".into()));
     let mut active = Vec::new();
     assert!(apply_effect(&mut active, effect));
     assert_eq!(active, ["smile.exp.json"]);
     assert_eq!(
-        binding_effect(&store, &f10, Some("NaraXZ")),
+        binding_effect(&store, &f10, Some("sample-c")),
         BindingEffect::ClearExpressions
     );
 }

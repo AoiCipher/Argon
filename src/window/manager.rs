@@ -177,6 +177,15 @@ impl WindowManager {
         )?;
         let view_zoom = settings.settings.view.zoom;
         let view_pan = (settings.settings.view.pan_x, settings.settings.view.pan_y);
+        let adapter = ctx.adapter.get_info();
+        crate::diag!(
+            "{} {} ({:?})  window {}x{}",
+            crate::logging::tag::RENDER,
+            adapter.name,
+            adapter.backend,
+            settings.settings.view.window_width,
+            settings.settings.view.window_height
+        );
         let mut manager = Self {
             ctx,
             main: None,
@@ -325,12 +334,18 @@ impl WindowManager {
             })
             .collect();
         self.model_scan_fingerprint = fingerprint;
-        crate::diag!("model-scan: rescanned character and landmarker folders");
+        crate::diag!(
+            "{} rescanned character and landmarker folders",
+            crate::logging::tag::DEBUG_MODEL
+        );
     }
 
     fn model_scan_fingerprint(&self) -> u64 {
         use std::hash::{Hash, Hasher};
-        fn hash_dir(path: &std::path::Path, hasher: &mut std::collections::hash_map::DefaultHasher) {
+        fn hash_dir(
+            path: &std::path::Path,
+            hasher: &mut std::collections::hash_map::DefaultHasher,
+        ) {
             let mut entries: Vec<_> = std::fs::read_dir(path)
                 .into_iter()
                 .flatten()

@@ -64,22 +64,27 @@ fn warp_scales_coordinates() {
     assert!((dst[2] - 63.75).abs() < 0.01);
 }
 
-// Optional fixture: tests/fixtures/cc0-face.jpg (CC0; see tests/fixtures/README).
+// Fixture: tests/fixtures/cc0-face.jpg (CC0; see tests/fixtures/README).
 #[test]
-fn mediapipe_end_to_end_face() {
+#[ignore = "needs ARGON_TEST_LANDMARKER_DEVELOPER set to an ONNX landmarker folder"]
+fn developer_mediapipe_end_to_end_face() {
     let fixture = std::path::Path::new("tests/fixtures/cc0-face.jpg");
-    if !super::super::model_files::fixture_present(fixture) {
-        return;
-    }
-    let jpeg = std::fs::read(fixture).unwrap();
+    let jpeg = std::fs::read(fixture).expect("tests/fixtures/cc0-face.jpg exists");
     let rgba = nokhwa::utils::mjpeg_to_rgb(&jpeg, true).unwrap();
     let (w, h) = (960u32, 960u32);
     assert_eq!(rgba.len(), (w * h * 4) as usize, "decode size");
 
-    let files = match super::super::discovery::fixture_files() {
-        Some(files) => files,
-        None => return,
-    };
+    let folder = crate::test_support::developer_landmarker_dir();
+    let files = crate::ort::discovery::scan(&folder)
+        .into_iter()
+        .find_map(|entry| match entry {
+            crate::assets::scan::Entry::Valid { path, .. } => {
+                let env = super::super::backend::environment().unwrap();
+                super::super::discovery::verify_file(env, &path).ok()
+            }
+            crate::assets::scan::Entry::Rejected { .. } => None,
+        })
+        .expect("developer folder has a valid landmarker pair");
     let detect = files.detect_path.to_string_lossy();
     let mesh = files.mesh_path.to_string_lossy();
     let env = super::super::backend::environment().unwrap();
@@ -121,7 +126,7 @@ fn mediapipe_end_to_end_face() {
 
 // Software dots isolate inference coordinates from window-render mapping errors.
 // Run with: cargo test dbg_live_camera -- --nocapture --ignored
-#[ignore]
+#[ignore = "needs the real camera and an installed landmarker; run with --ignored --nocapture"]
 #[test]
 fn dbg_live_camera() {
     let env = super::super::backend::environment().unwrap();
@@ -228,65 +233,4 @@ fn to_bmp(rgba: &[u8], w: u32, h: u32, pts: Option<&[Point]>) -> Vec<u8> {
         }
     }
     bmp
-}
-
-#[test]
-fn second_landmarker_runs_face_when_present() {
-    let fixture = std::path::Path::new("tests/fixtures/cc0-face.jpg");
-    if !super::super::model_files::fixture_present(fixture) {
-        return;
-    }
-    let Some(asset_root) = crate::assets::root(None).expect("create default asset folders") else {
-        eprintln!("SKIPPED: no asset root found");
-        return;
-    };
-    let root = asset_root.join("model");
-    let path =
-        match super::super::discovery::scan(&root)
-            .into_iter()
-            .find_map(|entry| match entry {
-                crate::assets::scan::Entry::Valid { id, path, .. }
-                    if !id.starts_with("mediapipe/") =>
-                {
-                    Some(path)
-                }
-                _ => None,
-            }) {
-            Some(path) => path,
-            None => {
-                eprintln!("SKIPPED: no second landmarker folder in {}", root.display());
-                return;
-            }
-        };
-    let files = super::super::discovery::verify_selected(&path).unwrap();
-    let id = path.file_name().unwrap_or_default().to_string_lossy();
-    let jpeg = std::fs::read(fixture).unwrap();
-    let rgba = nokhwa::utils::mjpeg_to_rgb(&jpeg, true).unwrap();
-    let (w, h) = (960u32, 960u32);
-    let env = super::super::backend::environment().unwrap();
-    let detect = files.detect_path.to_string_lossy();
-    let mesh = files.mesh_path.to_string_lossy();
-    let mut lm = Landmarker::new(
-        env,
-        &detect,
-        &mesh,
-        Vec::<ort::ep::ExecutionProviderDispatch>::new(),
-    )
-    .unwrap();
-    let pts = lm
-        .run(&rgba, w, h)
-        .expect("second landmarker must produce a face");
-    println!(
-        "second landmarker id={id} path={} landmarks={} eyes={:?} {:?} nose={:?}",
-        path.display(),
-        pts.len(),
-        pts[33],
-        pts[263],
-        pts[1]
-    );
-    assert!(!pts.is_empty());
-    assert!(
-        pts.iter()
-            .all(|p| p.iter().all(|value| f32::is_finite(*value)))
-    );
 }

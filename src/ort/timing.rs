@@ -1,6 +1,7 @@
 use crate::diag;
 
-/// Averaged per-stage wall time, printed every 5 s while debug.profile=1.
+/// Averaged per-stage wall time, printed every 5 s in debug mode (or while
+/// debug.profile=1). The one line is fps and total infer time.
 /// shortcut: EMA over frames, not a true 5 s window; fine for A/B comparisons.
 pub(super) struct StageTimers {
     inner: Option<StageEma>,
@@ -8,7 +9,6 @@ pub(super) struct StageTimers {
 
 struct StageEma {
     last_report: std::time::Instant,
-    stages: [&'static str; 6],
     ema: [f32; 6],
     frames: u32,
     window_frames: u32,
@@ -19,12 +19,14 @@ impl StageTimers {
         Self {
             inner: (enabled).then(|| StageEma {
                 last_report: std::time::Instant::now(),
-                stages: ["grab", "decode", "detect", "mesh", "solve", "infer"],
                 ema: [0.0; 6],
                 frames: 0,
                 window_frames: 0,
             }),
         }
+    }
+    pub(super) fn enabled(&self) -> bool {
+        self.inner.is_some()
     }
     pub(super) fn record(&mut self, took_ms: [f32; 6]) {
         let Some(s) = &mut self.inner else { return };
@@ -40,14 +42,10 @@ impl StageTimers {
         if s.last_report.elapsed().as_secs_f32() >= 5.0 {
             let secs = s.last_report.elapsed().as_secs_f32();
             diag!(
-                "profile: {} | {:.0} fps",
-                s.stages
-                    .iter()
-                    .zip(s.ema)
-                    .map(|(name, ms)| format!("{name} {ms:.1}ms"))
-                    .collect::<Vec<_>>()
-                    .join(" | "),
-                s.window_frames as f32 / secs
+                "{} {:.0} fps  infer {:.1} ms",
+                crate::logging::tag::PERF,
+                s.window_frames as f32 / secs,
+                s.ema[5]
             );
             s.last_report = std::time::Instant::now();
             s.window_frames = 0;

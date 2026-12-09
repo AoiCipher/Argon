@@ -58,8 +58,6 @@ fn zoom_clamp_uses_the_declared_bounds() {
 
 #[test]
 fn pan_limit_grows_with_zoom_so_the_quad_can_reach_the_edge() {
-    // At max zoom the drawn quad is MODEL_MARGIN * MAX_ZOOM beyond centre, so
-    // the old fixed 2.0 limit stopped the drag before the head could be seen.
     let max = clamp_pan((f32::INFINITY, f32::INFINITY), MAX_ZOOM);
     let want = 1.0 + MODEL_MARGIN * MAX_ZOOM;
     assert!((max.0 - want).abs() < 1e-6);

@@ -9,7 +9,7 @@ use crate::ui::DeviceList;
 fn startup_model_path_is_blank_optional_or_validated() {
     assert_eq!(startup_model_path(None, false).unwrap(), None);
     assert_eq!(startup_model_path(Some(""), true).unwrap(), None);
-    let spaced = " cheetah  vtuber /model.model3.json ";
+    let spaced = " sample  character /model.model3.json ";
     let missing = startup_model_path(Some(spaced), false).unwrap_err();
     assert_eq!(missing.to_string(), format!("model '{spaced}' not found"));
     assert_eq!(
@@ -59,7 +59,7 @@ fn preselect_saved_camera_matches_index_and_name() {
         ),
         Some(1)
     );
-    // Name no longer matches that index: do not silently pick another camera.
+    // A saved name that does not match its index selects nothing.
     assert_eq!(
         preselect_saved(
             &LastCamera {

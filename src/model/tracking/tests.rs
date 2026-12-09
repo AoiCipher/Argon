@@ -4,6 +4,16 @@ use std::cell::Cell;
 use std::collections::HashSet;
 use std::rc::Rc;
 
+const TRACKING_STALE: Duration = Duration::from_millis(500);
+const TRACKING_RAMP_IN: Duration = Duration::from_millis(200);
+const TRACKING_RAMP_OUT: Duration = Duration::from_millis(500);
+
+impl<C: Clock> TrackingGate<C> {
+    fn new(clock: C) -> Self {
+        Self::with_durations(clock, TRACKING_STALE, TRACKING_RAMP_IN, TRACKING_RAMP_OUT)
+    }
+}
+
 #[derive(Clone)]
 struct FakeClock {
     now: Rc<Cell<Instant>>,
@@ -31,15 +41,17 @@ impl Clock for FakeClock {
     }
 }
 
-fn hiyori_bundle() -> Option<ModelBundle> {
-    crate::model::character_asset("hiyori_vts/hiyori.model3.json")
-        .map(|path| ModelBundle::load(&path))
+fn sample_bundle() -> ModelBundle {
+    ModelBundle {
+        parameters: crate::model::defaults::mappings(),
+        ..ModelBundle::default()
+    }
 }
 
 fn host_from_outputs(bundle: &ModelBundle) -> ParamHost {
     let mut seen = HashSet::new();
     let mut params = Vec::new();
-    for mapping in &bundle.parameters {
+    for mapping in bundle.mappings() {
         if seen.insert(mapping.output.clone()) {
             let eye = mapping.output == "ParamEyeLOpen" || mapping.output == "ParamEyeROpen";
             params.push(ParamInfo {
@@ -99,21 +111,24 @@ fn map_range_is_linear_and_handles_zero_span() {
 }
 
 #[test]
-fn hiyori_binding_resolves_all_mappings() {
-    let Some(bundle) = hiyori_bundle() else {
-        return;
-    };
+#[ignore = "needs ARGON_TEST_MODEL_DEVELOPER set to a Live2D character folder"]
+fn developer_binding_resolves_every_mapping() {
+    let path = crate::test_support::developer_model_path();
+    let bundle = ModelBundle::load(&path);
     let h = host_from_outputs(&bundle);
     let binding = TrackingBinding::new(&bundle, h.registry());
-    assert_eq!(binding.active_count(), 21, "{:?}", binding.warnings());
+    let expected = bundle
+        .mappings()
+        .iter()
+        .filter(|mapping| !mapping.input.is_empty())
+        .count();
+    assert_eq!(binding.active_count(), expected, "{:?}", binding.warnings());
     assert!(binding.warnings().is_empty());
 }
 
 #[test]
 fn inactive_tracking_keeps_base_preview_pose() {
-    let Some(bundle) = hiyori_bundle() else {
-        return;
-    };
+    let bundle = sample_bundle();
     let mut h = host_from_outputs(&bundle);
     let binding = TrackingBinding::new(&bundle, h.registry());
     let angle = h.registry().uid_of("ParamAngleX").unwrap();
@@ -138,9 +153,7 @@ fn inactive_tracking_keeps_base_preview_pose() {
 
 #[test]
 fn eye_mappings_are_discoverable() {
-    let Some(bundle) = hiyori_bundle() else {
-        return;
-    };
+    let bundle = sample_bundle();
     let h = host_from_outputs(&bundle);
     let binding = TrackingBinding::new(&bundle, h.registry());
     assert!(binding.warnings().is_empty());
@@ -392,9 +405,7 @@ fn published_loss_fades_out_while_holding_the_last_pose() {
 
 #[test]
 fn partial_weight_scales_the_neutral_relative_delta() {
-    let Some(bundle) = hiyori_bundle() else {
-        return;
-    };
+    let bundle = sample_bundle();
     let mut h = host_from_outputs(&bundle);
     let binding = TrackingBinding::new(&bundle, h.registry());
     let angle = h.registry().uid_of("ParamAngleX").unwrap();
@@ -447,10 +458,28 @@ fn full_blink_closes_default_and_sidecar_eyes() {
         assert_eq!(h.get(uid), 0.0, "{id} should close fully");
     }
 
-    let Some(bundle) = hiyori_bundle() else {
-        return;
+    let mapping = super::super::bundle::ParamMapping {
+        input: "EyeOpenLeft".into(),
+        output: "ParamEyeLOpen".into(),
+        input_low: 0.0,
+        input_high: 1.0,
+        output_low: 0.0,
+        output_high: 2.0,
+        use_blinking: false,
+        use_breathing: false,
+        smoothing: 0,
     };
-    let mut h = host_from_outputs(&bundle);
+    let bundle = ModelBundle {
+        parameters: vec![mapping],
+        ..ModelBundle::default()
+    };
+    let mut h = ParamHost::new(vec![ParamInfo {
+        uid: 0,
+        id: "ParamEyeLOpen".into(),
+        min: 0.0,
+        max: 2.0,
+        default: 1.0,
+    }]);
     let binding = TrackingBinding::new(&bundle, h.registry());
     let uid = h.registry().uid_of("ParamEyeLOpen").unwrap();
     h.begin_frame();
@@ -493,18 +522,12 @@ fn blink_close_writes_the_model_minimum_not_the_mapping_low() {
     raw[2] = 0.0;
     h.begin_frame();
     binding.apply_with_eye_close(&frame, &mut h, 1.0, &raw, 0.10);
-    assert_eq!(
-        h.get(0),
-        0.0,
-        "full blink must ignore a sidecar low of 0.2"
-    );
+    assert_eq!(h.get(0), 0.0, "full blink must ignore a sidecar low of 0.2");
 }
 
 #[test]
 fn sidecar_eyes_match_plain_apply_off_a_blink() {
-    let Some(bundle) = hiyori_bundle() else {
-        return;
-    };
+    let bundle = sample_bundle();
     let mut h = host_from_outputs(&bundle);
     let binding = TrackingBinding::new(&bundle, h.registry());
     for step in 0..240 {
@@ -528,10 +551,21 @@ fn sidecar_eyes_match_plain_apply_off_a_blink() {
 
 #[test]
 fn brows_input_drives_both_brows_from_the_mean() {
-    let Some(path) = crate::model::character_asset("NaraXZ/NaraXZ.model3.json") else {
-        return;
+    let mapping = |output: &str| super::super::bundle::ParamMapping {
+        input: "Brows".into(),
+        output: output.into(),
+        input_low: 0.0,
+        input_high: 1.0,
+        output_low: -1.0,
+        output_high: 1.0,
+        use_blinking: false,
+        use_breathing: false,
+        smoothing: 0,
     };
-    let bundle = ModelBundle::load(&path);
+    let bundle = ModelBundle {
+        parameters: vec![mapping("ParamBrowLY"), mapping("ParamBrowRY")],
+        ..ModelBundle::default()
+    };
     let mut h = host_from_outputs(&bundle);
     let binding = TrackingBinding::new(&bundle, h.registry());
     assert!(!binding.warnings().iter().any(|w| w.contains("''")));

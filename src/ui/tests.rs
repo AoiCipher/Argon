@@ -64,7 +64,7 @@ fn app_settings_shows_plain_language_controls_and_advanced() {
     let runtime = RuntimeInfo::default();
     state.tab = Tab::AppSettings;
     let app = AppSnapshot {
-        landmarker_options: vec!["hiyori / hiyori.onnx".into()],
+        landmarker_options: vec!["sample-b / sample-b.onnx".into()],
         landmarker_selected: Some(0),
         ..Default::default()
     };
@@ -117,14 +117,14 @@ fn model_tabs_show_cards_and_expression_rows() {
     let runtime = RuntimeInfo::default();
     let models = ModelSnapshot {
         items: vec![ModelInfo {
-            id: "NaraXZ".into(),
-            name: "Nara XZ".into(),
+            id: "sample-c".into(),
+            name: "sample c".into(),
             ..Default::default()
         }],
         ..Default::default()
     };
     let expressions = ExpressionSnapshot {
-        model: "NaraXZ".into(),
+        model: "sample-c".into(),
         rows: vec![ExpressionRow {
             name: "Smile".into(),
             file: "joy.exp.json".into(),
@@ -147,7 +147,7 @@ fn model_tabs_show_cards_and_expression_rows() {
         &AppSnapshot::default(),
         800.0,
     );
-    for expected in ["Nara XZ", "○ Ready", "Render model", "Show model folder"] {
+    for expected in ["sample c", "○ Ready", "Render model", "Show model folder"] {
         assert!(
             text.contains(expected),
             "label {expected:?} missing from Model. Text was:\n{text}"
@@ -171,7 +171,7 @@ fn model_tabs_show_cards_and_expression_rows() {
         800.0,
     );
     for expected in [
-        "NaraXZ",
+        "sample-c",
         "Smile",
         "joy.exp.json",
         "Num1",
@@ -251,7 +251,7 @@ fn long_expression_list_stays_inside_the_popup() {
     let runtime = RuntimeInfo::default();
     state.tab = Tab::ModelSettings;
     let expressions = ExpressionSnapshot {
-        model: "NaraXZ".into(),
+        model: "sample-c".into(),
         rows: (0..40)
             .map(|position| ExpressionRow {
                 name: format!("Expression {position:02}"),
@@ -322,14 +322,14 @@ fn expression_rows_show_their_own_key_conflicts() {
     let (mut state, status, devices) = frame();
     let runtime = RuntimeInfo::default();
     let expressions = ExpressionSnapshot {
-        model: "NaraXZ".into(),
+        model: "sample-c".into(),
         rows: vec![
             ExpressionRow {
                 name: "Smile".into(),
                 file: "a.exp.json".into(),
                 key: "Num1".into(),
                 bound: true,
-                conflict: Some("NaraXZ · Wave".into()),
+                conflict: Some("sample-c · Wave".into()),
                 ..Default::default()
             },
             ExpressionRow {
@@ -337,7 +337,7 @@ fn expression_rows_show_their_own_key_conflicts() {
                 file: "b.exp.json".into(),
                 key: "Num1".into(),
                 bound: true,
-                conflict: Some("NaraXZ · Smile".into()),
+                conflict: Some("sample-c · Smile".into()),
                 ..Default::default()
             },
         ],
@@ -367,7 +367,7 @@ fn focus_only_keys_are_labelled_on_their_row() {
     let (mut state, status, devices) = frame();
     let runtime = RuntimeInfo::default();
     let expressions = ExpressionSnapshot {
-        model: "NaraXZ".into(),
+        model: "sample-c".into(),
         rows: vec![ExpressionRow {
             name: "Smile".into(),
             file: "smile.exp.json".into(),
@@ -401,7 +401,7 @@ fn expression_settings_state_the_hotkey_scope() {
     let (mut state, status, devices) = frame();
     let runtime = RuntimeInfo::default();
     let expressions = ExpressionSnapshot {
-        model: "NaraXZ".into(),
+        model: "sample-c".into(),
         rows: vec![ExpressionRow {
             name: "Smile".into(),
             file: "smile.exp.json".into(),
@@ -434,7 +434,7 @@ fn unbound_rows_and_clear_all_use_the_same_keybind_label() {
     let (mut state, status, devices) = frame();
     let runtime = RuntimeInfo::default();
     let expressions = ExpressionSnapshot {
-        model: "NaraXZ".into(),
+        model: "sample-c".into(),
         rows: vec![ExpressionRow {
             name: "Smile".into(),
             file: "smile.exp.json".into(),

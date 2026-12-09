@@ -1,11 +1,6 @@
 use super::*;
 use ayagami_render::ParamInfo;
 
-fn hiyori_bundle() -> Option<ModelBundle> {
-    crate::model::character_asset("hiyori_vts/hiyori.model3.json")
-        .map(|path| ModelBundle::load(&path))
-}
-
 fn host() -> ParamHost {
     let params = vec![
         ParamInfo {
@@ -34,10 +29,8 @@ fn host() -> ParamHost {
 }
 
 #[test]
-fn hiyori_blink_targets_both_eyes() {
-    let Some(bundle) = hiyori_bundle() else {
-        return;
-    };
+fn blink_targets_both_eyes() {
+    let bundle = ModelBundle::default();
     let h = host();
     let blink = BlinkState::new(&bundle, h.registry());
     assert_eq!(blink.targets().len(), 2);
@@ -103,7 +96,11 @@ fn blink_holds_the_closed_value_across_a_frame_step() {
     assert!(blink.factor() > 0.0, "still closing before the hold");
     // 30 fps lands at 0.52 of the duration, past the exact midpoint.
     blink.force_blink(duration * 0.52);
-    assert_eq!(blink.factor(), 0.0, "closed hold catches a skipped midpoint");
+    assert_eq!(
+        blink.factor(),
+        0.0,
+        "closed hold catches a skipped midpoint"
+    );
 }
 
 #[test]
@@ -120,7 +117,10 @@ fn blink_writes_the_parameter_minimum_when_it_is_not_zero() {
     h.begin_frame();
     blink.force_blink(BlinkTiming::default().duration * 0.5);
     blink.apply(&mut h, &HashSet::new(), |_| 1.0);
-    assert!((h.get(0) + 0.5).abs() < 1e-5, "closed value is the model minimum");
+    assert!(
+        (h.get(0) + 0.5).abs() < 1e-5,
+        "closed value is the model minimum"
+    );
 }
 
 #[test]
@@ -134,9 +134,7 @@ fn custom_timing_changes_blink_duration_and_interval() {
 
 #[test]
 fn acquire_starts_a_fresh_interval_with_no_blink() {
-    let Some(bundle) = hiyori_bundle() else {
-        return;
-    };
+    let bundle = ModelBundle::default();
     let h = host();
     let mut blink = BlinkState::new(&bundle, h.registry());
     blink.blinking = true;
@@ -152,9 +150,7 @@ fn acquire_starts_a_fresh_interval_with_no_blink() {
 
 #[test]
 fn blink_ends_after_its_duration_and_waits_again() {
-    let Some(bundle) = hiyori_bundle() else {
-        return;
-    };
+    let bundle = ModelBundle::default();
     let h = host();
     let mut blink = BlinkState::new(&bundle, h.registry());
     blink.delay = 0.1;

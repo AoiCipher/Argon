@@ -24,6 +24,10 @@ use super::startup::{preselect_saved, startup_model_path};
 const MAX_FRAME_DT: f32 = 0.1;
 /// Wake often enough to catch global key presses even when Argon is idle.
 const GLOBAL_KEY_POLL: Duration = Duration::from_millis(50);
+// Highest frame rate Argon will run at.
+// Raising this also raises CPU and GPU use, because the computer works harder to hit a higher frame rate.
+// Only raise it if you accept that cost.
+const MAX_FPS: u32 = 60;
 /// Window and taskbar icon, embedded so the build does not depend on the cwd.
 fn window_icon() -> Option<Icon> {
     let image = image::load_from_memory(include_bytes!("../../assets/logo.png"))
@@ -33,7 +37,7 @@ fn window_icon() -> Option<Icon> {
     Icon::from_rgba(image.into_raw(), width, height).ok()
 }
 
-/// Convert a configured frame rate into the interval used by the event loop.
+/// Convert a frame rate into the interval used by the event loop.
 fn frame_interval(fps: u32) -> Duration {
     Duration::from_nanos(1_000_000_000 / u64::from(fps.max(1)))
 }
@@ -49,23 +53,21 @@ fn preview_size(size: winit::dpi::PhysicalSize<u32>) -> winit::dpi::PhysicalSize
 }
 
 impl WindowManager {
-    fn frame_interval_for(&self) -> Duration {
-        let fps = if matches!(self.camera.status().state, State::Running { .. }) {
-            self.settings.settings.performance.render_fps
-        } else {
-            self.settings.settings.performance.idle_render_fps
-        };
-        frame_interval(fps)
-    }
-
     /// Input may request redraws at any time; only the scheduled slot presents.
     fn due_for_frame(&mut self) -> bool {
         let now = Instant::now();
-        let interval = self.frame_interval_for();
+        let interval = frame_interval(MAX_FPS);
         let next = self.next_frame.get_or_insert(now);
         if self.frame_requested || now >= *next {
             self.frame_requested = false;
-            self.next_frame = Some(now + interval);
+            // Advance from the scheduled deadline. Measuring from the wake time
+            // instead lets event-loop overhead stretch every frame.
+            let deadline = *next + interval;
+            self.next_frame = Some(if deadline > now {
+                deadline
+            } else {
+                now + interval
+            });
             true
         } else {
             false
@@ -658,8 +660,10 @@ impl ApplicationHandler<UserEvent> for WindowManager {
 
                     state.window.pre_present_notify();
                     frame.present();
-                    self.frame_trace
-                        .line(format_args!("{} present", crate::logging::now_ms()));
+                    if self.frame_trace.enabled() {
+                        self.frame_trace
+                            .line(format_args!("{} present", crate::logging::now_ms()));
+                    }
                 }
                 Content::Camera { target, view } => {
                     // Camera render failures must not close the main model window.
@@ -774,7 +778,6 @@ impl ApplicationHandler<UserEvent> for WindowManager {
 
         if animating {
             let now = Instant::now();
-            let interval = self.frame_interval_for();
             let deadline = *self.next_frame.get_or_insert(now);
             if now >= deadline && !self.frame_requested {
                 self.frame_requested = true;
@@ -782,11 +785,7 @@ impl ApplicationHandler<UserEvent> for WindowManager {
                     window.request_redraw();
                 }
             }
-            let wake = if now >= deadline {
-                now + interval
-            } else {
-                deadline
-            };
+            let wake = if now >= deadline { now } else { deadline };
             event_loop.set_control_flow(ControlFlow::WaitUntil(wake));
         } else {
             event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + GLOBAL_KEY_POLL));

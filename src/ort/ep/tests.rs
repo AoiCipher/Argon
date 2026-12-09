@@ -33,8 +33,8 @@ fn pinned_cuda_candidate_uses_the_nvidia_ordinal() {
 
 #[test]
 fn profile_counts_reads_provider_per_node() {
-    let dir = std::env::temp_dir().join(format!("argon-ep-test-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().to_path_buf();
     let path = dir.join("profile.json");
     std::fs::write(
         &path,
@@ -50,5 +50,4 @@ fn profile_counts_reads_provider_per_node() {
     assert_eq!(counts.get("DmlExecutionProvider"), Some(&2));
     assert_eq!(counts.get("CPUExecutionProvider"), Some(&1));
     assert!(!path.exists(), "profile file must be deleted after parsing");
-    std::fs::remove_dir_all(&dir).ok();
 }

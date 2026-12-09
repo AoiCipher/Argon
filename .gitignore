@@ -6,3 +6,4 @@ settings.toml
 /assets/model/*
 /logs/
 /assets/background-test/*
+.env

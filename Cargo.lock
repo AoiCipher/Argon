@@ -8,6 +8,7 @@ version = "0.2.0-rc.0"
 dependencies = [
  "ayagami",
  "ayagami-render",
+ "dotenvy",
  "egui",
  "egui-wgpu",
  "egui-winit",
@@ -23,6 +24,7 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "tempfile",
  "toml",
  "wgpu",
  "windows",
@@ -845,6 +847,12 @@ checksum = "d4b8a88685455ed29a21542a33abd9cb6510b6b129abadabdcef0f4c55bc8f61"
 dependencies = [
  "litrs",
 ]
+
+[[package]]
+name = "dotenvy"
+version = "0.15.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1aaf95b3e5c8f23aa320147307562d361db0ae0d51242340f558153b4eb2439b"
 
 [[package]]
 name = "downcast-rs"

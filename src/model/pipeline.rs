@@ -58,27 +58,9 @@ pub(crate) fn drive_effects(
     mouth_shape.apply(host, dt);
 
     if let Some(debug) = debug {
-        let ids = [
-            "ParamAngleX",
-            "ParamAngleY",
-            "ParamAngleZ",
-            "ParamBodyAngleX",
-        ];
-        let head = ids.map(|id| {
-            host.registry().uid_of(id).map_or(0.0, |uid| {
-                binding.effect_weight(uid, &tracking.frame, tracking.weight)
-            })
-        });
-        let final_eyes = targets.map(|uid| uid.map_or(0.0, |uid| host.get(uid)));
-        debug.tick(
-            dt,
-            modes,
-            eyes,
-            blink_weights.iter().copied().fold(0.0f32, f32::max),
-            blink.factor(),
-            final_eyes,
-            head,
-        );
+        // Missing eye targets read as infinity so they never look collapsed.
+        let final_eyes = targets.map(|uid| uid.map_or(f32::INFINITY, |uid| host.get(uid)));
+        debug.tick(tracking.active, eyes, blink.blinking(), final_eyes);
     }
 }
 
